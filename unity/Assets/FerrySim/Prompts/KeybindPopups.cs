@@ -90,11 +90,11 @@ namespace FerrySim.Prompts
 			AttachTo(document.rootVisualElement);
 		}
 
-		/// <summary>Adds the layer as the last child of <paramref name="root"/>, so it draws over its siblings; null detaches it.</summary>
+		/// <summary>Adds the layer as the first child of <paramref name="root"/>, so HUD siblings draw over it; null detaches it.</summary>
 		public void AttachTo(VisualElement root)
 		{
 			Layer.RemoveFromHierarchy();
-			root?.Add(Layer);
+			root?.Insert(0, Layer);
 		}
 
 		/// <summary>

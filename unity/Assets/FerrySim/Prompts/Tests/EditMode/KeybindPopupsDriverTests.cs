@@ -154,6 +154,29 @@ namespace FerrySim.Prompts.Tests.EditMode
 		}
 
 		[Test]
+		public void AttachTo_KeepsAlwaysHintsBehindHudAcrossPresets()
+		{
+			var root = new VisualElement();
+			var view = new WheelhouseView();
+			try
+			{
+				root.Add(view);
+				_popups.AttachTo(root);
+				Bind();
+				_popups.Mode = KeybindHintMode.Always;
+				foreach (var preset in new[] { HudPresets.Classic, HudPresets.Console, HudPresets.Minimal, HudPresets.Everything })
+				{
+					view.HudLayout.Choose(preset);
+					_popups.Tick();
+					Assert.That(root.IndexOf(_popups.Layer), Is.LessThan(root.IndexOf(view)), preset + ": HUD draws on top of hints");
+					Assert.That(_popups.Layer.IsShowing, Is.True, preset + ": Always still shows hints");
+					Assert.That(_popups.Layer.VisibleCount, Is.GreaterThan(0));
+				}
+			}
+			finally { view.Dispose(); }
+		}
+
+		[Test]
 		public void AttachTo_AddsTheLayerToTheGivenRoot_AndBindWithoutAMapShowsNothing()
 		{
 			var root = new VisualElement();

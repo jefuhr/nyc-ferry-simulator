@@ -46,7 +46,7 @@ At 1280×720 reference pixels: key text 18 px bold, label 12 px, on a plate of t
 ```csharp
 // once, beside the wheelhouse UI
 var popups = host.AddComponent<KeybindPopups>();
-popups.AttachTo(wheelhouseUI.Document);                 // the layer is added last, so it draws over the panel and HUD
+popups.AttachTo(wheelhouseUI.Document);                 // the layer is added first, so the panel and HUD draw on top of it
 // at run setup and after every class switch (the control map belongs to one interior instance)
 popups.Bind(cameraRig.GetComponent<Camera>(), runner.GetComponentInChildren<WheelhouseControlsView>(), InputBindingService.Instance);
 // from the saved setting, now and on view.Settings.HudChanged
