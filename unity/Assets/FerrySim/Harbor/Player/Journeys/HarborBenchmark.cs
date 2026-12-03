@@ -38,6 +38,7 @@ namespace FerrySim.Harbor.Player.Journeys
 		private FrameRow _pending;
 		private string _output, _name, _routeFile, _renderMode;
 		private bool _traffic, _displays, _capture, _finished, _overflow;
+		private MountedConsoleEvidence _mountedEvidence;
 		private int _minute = -1;
 		private double _duration = 6000, _startAccepted, _firstFrame = -1, _ready = -1, _catalogMs, _atomicMs;
 		private double _visibility;
@@ -76,6 +77,7 @@ namespace FerrySim.Harbor.Player.Journeys
 			run._routeFile = Path.GetFullPath(Option(args, "-ferrysim-route-file", "routes.json"));
 			run._traffic = Option(args, "-ferrysim-traffic", "0") == "1";
 			run._displays = Option(args, "-ferrysim-displays", "1") == "1";
+			if (HarborPresentationOptions.Parse(args).ConsoleScreens == true) run._mountedEvidence = new MountedConsoleEvidence();
 			run._capture = Option(args, "-ferrysim-capture", "0") == "1";
 			run._renderMode = Option(args, "-ferrysim-render", "both");
 			run._duration = double.Parse(Option(args, "-ferrysim-duration", "6000"), CultureInfo.InvariantCulture);
@@ -174,7 +176,9 @@ namespace FerrySim.Harbor.Player.Journeys
 			if (_pendingFrame >= 0)
 			{
 				_pending.Cpu = Counter(_main) * 1e-6; _pending.Render = Counter(_render) * 1e-6;
-				_pending.Radar = Counter(_radarTick) * 1e-6; _pending.Chart = _services != null && _services.Displays.ChartplotterVisible ? _services.Displays.Chartplotter.LastRefreshMilliseconds : 0;
+				_pending.Radar = Counter(_radarTick) * 1e-6;
+				_pending.Chart = _services?.Displays.ChartRefreshMilliseconds(_pendingFrame) ?? 0;
+				_mountedEvidence?.Observe(_services?.Displays, _pendingFrame);
 				if (_timing && FrameTimingManager.GetLatestTimings(1, _frameTiming) > 0)
 				{ _pending.Cpu = _frameTiming[0].cpuMainThreadFrameTime; _pending.Render = _frameTiming[0].cpuRenderThreadFrameTime; _pending.Gpu = _frameTiming[0].gpuFrameTime; _pending.TimingStamp = _frameTiming[0].frameStartTimestamp; _pending.CpuTotal = _frameTiming[0].cpuFrameTime; _pending.PresentWait = _frameTiming[0].cpuMainThreadPresentWaitTime; }
 				_pending.System = Counter(_system); _pending.Gfx = Counter(_gfx); _pending.Mesh = Counter(_mesh);
@@ -366,7 +370,14 @@ namespace FerrySim.Harbor.Player.Journeys
 			_scenario["runtime_digest"] = _runner.HarborRuntime.Digest; _scenario["traffic_digest"] = _runner.Traffic?.Pack.Digest;
 			_scenario["chart_digest"] = _services.Displays.Load.Pack?.Digest;
 			_scenario["displays_connected"] = _services.Displays.Connected;
-			_scenario["displays_visible"] = _services.Displays.RadarVisible && _services.Displays.ChartplotterVisible;
+			_scenario["displays_visible"] = _mountedEvidence != null ? _services.Displays.MountedScreensVisible :
+				_services.Displays.RadarVisible && _services.Displays.ChartplotterVisible;
+			_scenario["display_mode"] = _mountedEvidence != null ? "mounted" : _displays ? "flat" : "off";
+			if (_mountedEvidence != null)
+			{
+				_scenario["mounted_console"] = _mountedEvidence.Report(_traffic);
+				if (!_mountedEvidence.Ready(_traffic)) _failures.Add("Mounted console did not prove real radar, chart and changing engine readouts");
+			}
 			foreach (var error in _observer.Failures) _failures.Add(error);
 			if (_runner.Environment.DepthMisses != 0 || _runner.Environment.TimeHolds != 0 || _runner.Hold != RunHold.None || sim.SaturatedSegmentQueries != 0 || _observer.GroundedSteps != 0) _failures.Add("Physics coverage, hold, grounding or query saturation failed");
 			if (_runner.Driver.TotalDroppedTime != 0) _failures.Add("Fixed-step time was dropped");
@@ -378,7 +389,8 @@ namespace FerrySim.Harbor.Player.Journeys
 		{
 			SetPhase(3);
 			var wasPaused = _runner.IsPaused;
-			if (!wasPaused && _services.Displays.Connected && _services.Displays.RadarVisible)
+			if (!wasPaused && _services.Displays.Connected &&
+				(_mountedEvidence != null ? _services.Displays.MountedScreensVisible : _services.Displays.RadarVisible))
 			{
 				var engine = _services.Displays.Radar.Engine;
 				var sweep = new RadarCaptureReadiness(engine.Configuration.Spokes);

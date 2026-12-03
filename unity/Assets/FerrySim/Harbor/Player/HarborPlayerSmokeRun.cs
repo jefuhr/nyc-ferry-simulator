@@ -32,6 +32,7 @@ namespace FerrySim.Harbor.Player
 		private readonly JObject _memory = new JObject();
 		private long _peakMonoUsed, _peakMonoHeap, _peakAllocated, _peakReserved;
 		private bool _displaysOff;
+		private bool _mountedRequested;
 		private HarborBootstrap _bootstrap;
 		private bool _chartSnapshot;
 
@@ -60,6 +61,7 @@ namespace FerrySim.Harbor.Player
 				var run = host.AddComponent<HarborPlayerSmokeRun>();
 				run._options = options;
 				run._displaysOff = Array.IndexOf(System.Environment.GetCommandLineArgs(), NoDisplaysFlag) >= 0;
+				run._mountedRequested = HarborPresentationOptions.Parse(System.Environment.GetCommandLineArgs()).ConsoleScreens == true;
 			}
 			catch (Exception error) { Debug.LogError(error); Application.Quit(2); }
 		}
@@ -215,6 +217,8 @@ namespace FerrySim.Harbor.Player
 				yield return Wait(() => displays.ChartState != HarborChartLoadState.Loading, 180);
 				_harbor["chart_state"] = displays.ChartState.ToString();
 				_harbor["displays_shown"] = !_displaysOff;
+				_harbor["display_mode"] = _mountedRequested ? "mounted" : _displaysOff ? "off" : "flat";
+				if (_mountedRequested && _displaysOff) Fail("Mounted console and no-displays options conflict");
 				if (!_met || displays.ChartState != HarborChartLoadState.Ready) Fail("Chart pack did not become ready: " + (displays.Load.Error ?? "timed out"));
 				else
 				{
@@ -235,7 +239,11 @@ namespace FerrySim.Harbor.Player
 						if (load.Pack.RuntimeDigest != runner.HarborRuntime.Digest) Fail("Chart pack links another runtime than the run's");
 					}
 					catch (Exception error) { Fail("Chart evidence failed: " + error.Message); }
-					if (!_displaysOff)
+					if (_mountedRequested && !_displaysOff)
+					{
+						yield return VerifyMountedScreens(bootstrap, runner, displays);
+					}
+					else if (!_displaysOff)
 					{
 						bootstrap.CameraRig.CurrentMode = CameraRig.Mode.Wheelhouse;
 						displays.RadarShown = true; displays.ChartplotterShown = true;
@@ -320,6 +328,63 @@ namespace FerrySim.Harbor.Player
 				yield return null;
 			}
 			_met = false;
+		}
+
+		private IEnumerator VerifyMountedScreens(HarborBootstrap bootstrap, VesselSimulationRunner runner, HarborDisplays displays)
+		{
+			bootstrap.CameraRig.CurrentMode = CameraRig.Mode.Wheelhouse;
+			// No flat fallback, and no HUD pop-out is needed: these are the actual targets on the four model surfaces.
+			displays.RadarShown = false; displays.ChartplotterShown = false;
+			var evidence = new MountedConsoleEvidence();
+			yield return Wait(() =>
+			{
+				evidence.Observe(displays, Time.frameCount - 1);
+				return evidence.HasEngineBaseline;
+			}, 30);
+			if (!_met) Fail("Mounted screens did not provide both engine readouts");
+			// The original required astern drive and its evidence are already complete. Let both engines return
+			// toward idle so a fresh, meaningful numeric change is required on each mounted monitor.
+			runner.Driver.Controls = new ConstantControls(new ControlInputs(0, 0, 0));
+			yield return Wait(() =>
+			{
+				evidence.Observe(displays, Time.frameCount - 1);
+				return evidence.Ready(trafficRequired: true);
+			}, 30);
+			var report = evidence.Report(trafficRequired: true);
+			_harbor["mounted_console"] = report;
+			if (!_met || displays.RadarVisible || displays.ChartplotterVisible)
+				Fail("Mounted displays did not prove a complete sweep, chart content and changing engine readouts without flat overlays: " + report);
+			if (runner.Hold != RunHold.None || !runner.State.IsFinite() ||
+				runner.Environment.DepthMisses != 0 || runner.Environment.TimeHolds != 0)
+				Fail("Mounted engine-change drive lost state or coverage");
+			for (var i = 0; i < 5; i++) yield return null;
+			yield return new WaitForEndOfFrame();
+			// Capture each bound render target directly so a nonblank forward-view screenshot or an overlay
+			// cannot pass the mounted-screen check. Keep the images for human inspection.
+			var captures = new JObject();
+			foreach (var id in new[] { "radar", "plotter", "engine-port", "engine-starboard" })
+			{
+				Texture2D texture = null;
+				var prior = RenderTexture.active;
+				try
+				{
+					if (displays.Screens == null || !displays.Screens.TryGetMountedScreen(id, out var target))
+					{ Fail("Missing mounted surface: " + id); continue; }
+					RenderTexture.active = target;
+					texture = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false);
+					texture.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+					texture.Apply();
+					var colours = PlayerSmokeRun.DistinctColours(texture);
+					if (colours <= 50) Fail("Blank mounted surface: " + id);
+					var path = Path.Combine(_options.OutputFolder, "smoke-mounted-" + id + ".png");
+					File.WriteAllBytes(path, texture.EncodeToPNG());
+					captures[id] = new JObject { ["path"] = path, ["colours"] = colours };
+				}
+				catch (Exception error) { Fail("Mounted surface capture failed: " + id + ": " + error.Message); }
+				finally { RenderTexture.active = prior; if (texture != null) Destroy(texture); }
+			}
+			report["captures"] = captures;
+			Snapshot("displays_shown");
 		}
 		private void Fail(string problem) => _failures.Add(problem);
 		private void Finish()

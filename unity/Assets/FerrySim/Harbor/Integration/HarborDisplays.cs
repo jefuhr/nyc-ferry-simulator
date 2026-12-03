@@ -151,6 +151,20 @@ namespace FerrySim.Harbor
 
 		public bool ChartplotterVisible => _chartVisible;
 
+		/// <summary>Mounted pictures are distinct from flat overlays and must actually be attached to the four surfaces.</summary>
+		public bool MountedScreensVisible => ConsoleActive && DisplaysAllowed &&
+			_screens.TryGetMountedScreen("radar", out _) && _screens.TryGetMountedScreen("plotter", out _) &&
+			_screens.TryGetMountedScreen("engine-port", out _) && _screens.TryGetMountedScreen("engine-starboard", out _);
+
+		/// <summary>Chart refresh time for a completed frame, avoiding stale mounted values on the other scheduled slots.</summary>
+		public double ChartRefreshMilliseconds(int completedFrame)
+		{
+			if (ConsoleActive)
+				return _screens.LastRefreshFrame == completedFrame && _screens.LastRefreshScreen == 1
+					? _screens.Plotter.LastRefreshMilliseconds : 0;
+			return _chartVisible ? _chartplotter.LastRefreshMilliseconds : 0;
+		}
+
 		/// <summary>The wheelhouse view with the picker and the debrief closed; the displays and their keys live only there.</summary>
 		public bool DisplaysAllowed
 		{

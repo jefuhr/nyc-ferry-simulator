@@ -18,6 +18,7 @@ namespace FerrySim.UI
 		private readonly InputAction _hudEdit;
 		private int _optionsPresses;
 		private int _hudEditPresses;
+		private bool _textEntryHeld;
 
 		public InterfaceActionReader(InputBindingService service)
 		{
@@ -39,6 +40,13 @@ namespace FerrySim.UI
 		/// <summary>True once per press of Interface/HudEdit since the last call.</summary>
 		public bool TakeHudEditPress() => Take(ref _hudEditPresses);
 
+		/// <summary>Text focus discards pending shortcuts immediately, including focus and blur between frames.</summary>
+		public void SetTextEntryHeld(bool held)
+		{
+			_textEntryHeld = held;
+			if (held) _optionsPresses = _hudEditPresses = 0;
+		}
+
 		private static bool Take(ref int presses)
 		{
 			if (presses <= 0)
@@ -50,9 +58,9 @@ namespace FerrySim.UI
 			return true;
 		}
 
-		private void OnOptions(InputAction.CallbackContext context) => _optionsPresses++;
+		private void OnOptions(InputAction.CallbackContext context) { if (!_textEntryHeld) _optionsPresses++; }
 
-		private void OnHudEdit(InputAction.CallbackContext context) => _hudEditPresses++;
+		private void OnHudEdit(InputAction.CallbackContext context) { if (!_textEntryHeld) _hudEditPresses++; }
 
 		public void Dispose()
 		{

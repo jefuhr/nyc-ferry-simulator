@@ -12,6 +12,7 @@ using FerrySim.Sim;
 using FerrySim.UI;
 using FerrySim.UI.Displays;
 using FerrySim.World;
+using FerrySim.Harbor.Player;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -295,11 +296,25 @@ namespace FerrySim.Harbor.Tests.Integration.PlayMode
 			Assert.That(service.TryApply("Displays/ChartAlarmMute", 0, "Keyboard", "<Keyboard>/b", out conflict), Is.True, conflict);
 			Key(_keyboard.bKey); Text(field, 'b', KeyCode.B); yield return null;
 			Assert.That(field.value, Is.EqualTo("gibb")); Assert.That(plotter.AlarmMuted, Is.EqualTo(muted));
+			// H is freed by moving Horn; G is freed by the chart mute rebind above.
+			Assert.That(service.TryApply(ActionIds.Horn, 0, "Keyboard", "<Keyboard>/f11", out conflict), Is.True, conflict);
+			Assert.That(service.TryApply(ActionIds.Options, 0, "Keyboard", "<Keyboard>/h", out conflict), Is.True, conflict);
+			Assert.That(service.TryApply(ActionIds.HudEdit, 0, "Keyboard", "<Keyboard>/g", out conflict), Is.True, conflict);
+			Key(_keyboard.hKey); Text(field, 'h', KeyCode.H); yield return null;
+			Assert.That(View.OptionsVisible, Is.False, "typing the rebound Options key must not open Options");
+			Assert.That(View.HudEditing, Is.True);
+			Key(_keyboard.gKey); Text(field, 'g', KeyCode.G); yield return null;
+			Assert.That(View.HudEditing, Is.True, "typing the rebound HUD Edit key must not stop editing");
+			Assert.That(field.value, Is.EqualTo("gibbhg"));
 			field.Blur(); yield return null; yield return null;
+			Assert.That(View.OptionsVisible, Is.False, "no typed interface command fires after blur");
+			Assert.That(View.HudEditing, Is.True);
 			Assert.That(_bootstrap.CameraRig.TextEntryHeld, Is.False);
 			Assert.That(plotter.AlarmMuted, Is.EqualTo(muted), "nothing typed fires after blur");
 			Key(_keyboard.bKey); Key(_keyboard.iKey); Key(_keyboard.f12Key); yield return null;
 			Assert.That(plotter.AlarmMuted, Is.EqualTo(!muted)); Assert.That(plotter.Centred, Is.False); Assert.That(camera.ShowingBow, Is.EqualTo(!bow));
+			Key(_keyboard.gKey); yield return null; Assert.That(View.HudEditing, Is.False, "fresh HUD Edit press after blur");
+			Key(_keyboard.hKey); yield return null; Assert.That(View.OptionsVisible, Is.True, "fresh Options press after blur");
 		}
 
 		[UnityTest]
@@ -309,6 +324,59 @@ namespace FerrySim.Harbor.Tests.Integration.PlayMode
 			var plotter = _displays.ActivePlotter; var muted = plotter.AlarmMuted;
 			Key(_keyboard.gKey); View.HudEditing = true; View.HudLayer.EditBar.NameField.Focus(); View.HudLayer.EditBar.NameField.Blur();
 			_displays.Tick(); Assert.That(plotter.AlarmMuted, Is.EqualTo(muted), "focus entry discards commands queued earlier in that update");
+		}
+
+		[UnityTest]
+		public IEnumerator EnteringTextDropsQueuedInterfaceCommands_EvenIfBlurredBeforeTick()
+		{
+			yield return StartScene();
+			View.HudEditing = true;
+			Key(_keyboard.f10Key); Key(_keyboard.f8Key);
+			var field = View.HudLayer.EditBar.NameField;
+			field.Focus(); field.Blur();
+			yield return null;
+			Assert.That(View.OptionsVisible, Is.False);
+			Assert.That(View.HudEditing, Is.True);
+			Key(_keyboard.f8Key); yield return null;
+			Assert.That(View.HudEditing, Is.False);
+			Key(_keyboard.f10Key); yield return null;
+			Assert.That(View.OptionsVisible, Is.True);
+		}
+
+		[UnityTest]
+		public IEnumerator MountedPlayerEvidenceUsesTheConsoleNotFlatFlags_AndRequiresLiveReadouts()
+		{
+			yield return StartScene();
+			Runner.Driver.Controls = new ConstantControls(new ControlInputs(0, 0, 0));
+			var evidence = new MountedConsoleEvidence();
+			var deadline = Time.realtimeSinceStartupAsDouble + 30;
+			while (!evidence.HasEngineBaseline && Time.realtimeSinceStartupAsDouble < deadline)
+			{
+				evidence.Observe(_displays, Time.frameCount - 1);
+				yield return null;
+			}
+			Assert.That(evidence.HasEngineBaseline, Is.True);
+			Assert.That(evidence.Ready(false), Is.False, "mounted textures alone do not prove changing instruments");
+			Assert.That(_displays.RadarVisible || _displays.ChartplotterVisible, Is.False, "no flat overlay is open");
+			Runner.Driver.Controls = new ConstantControls(new ControlInputs(-.3, -.3, 0));
+			var chartSampled = false;
+			deadline = Time.realtimeSinceStartupAsDouble + 30;
+			while ((!evidence.Ready(false) || !chartSampled) && Time.realtimeSinceStartupAsDouble < deadline)
+			{
+				var completed = Time.frameCount - 1;
+				evidence.Observe(_displays, completed);
+				var screens = _displays.Screens;
+				var ms = _displays.ChartRefreshMilliseconds(completed);
+				if (screens.LastRefreshFrame == completed && screens.LastRefreshScreen == 1)
+				{
+					Assert.That(ms, Is.EqualTo(screens.Plotter.LastRefreshMilliseconds));
+					chartSampled |= ms > 0;
+				}
+				else Assert.That(ms, Is.Zero, "do not repeat a stale mounted chart timing on unscheduled frames");
+				yield return null;
+			}
+			Assert.That(evidence.Ready(false), Is.True, "mounted radar sweep, chart and both engine readings must be live");
+			Assert.That(chartSampled, Is.True);
 		}
 	}
 }

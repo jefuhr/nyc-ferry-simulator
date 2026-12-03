@@ -253,6 +253,8 @@ namespace FerrySim.UI
 			}
 
 			View.SettingsChanged -= MirrorSettings;
+			View.TextEntryChanged -= InterfaceTextEntryChanged;
+			_interface?.SetTextEntryHeld(false);
 			View.Dispose();
 			View.RemoveFromHierarchy();
 			View = null;
@@ -346,6 +348,7 @@ namespace FerrySim.UI
 			}
 
 			View.SettingsChanged += MirrorSettings;
+			View.TextEntryChanged += InterfaceTextEntryChanged;
 			View.EnvironmentSource = EnvironmentSource;
 			View.ConnectScenario(ScenarioCatalog, ScenarioLauncher);
 			View.FollowDepthInstrumentSource(Source);
@@ -369,6 +372,8 @@ namespace FerrySim.UI
 			distanceUnit = view.DistanceUnit;
 			depthAlarmThresholdMetres = (float)view.DepthAlarmThresholdMetres;
 		}
+
+		private void InterfaceTextEntryChanged(bool held) => _interface?.SetTextEntryHeld(held);
 
 		private static IVesselTelemetrySource FindSource() => Find<IVesselTelemetrySource>(typeof(FakeTelemetrySource));
 

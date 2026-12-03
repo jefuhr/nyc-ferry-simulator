@@ -37,11 +37,27 @@ namespace FerrySim.Console.Tests
 				}
 				TestContext.WriteLine("five target colour bytes=" + host.TargetColourBytes + "; profiler runtime target bytes=" + runtimeBytes);
 				Assert.That(host.TryGetScreen("unknown", out _), Is.False);
+				for (var i = 0; i < 4; i++)
+				{
+					Assert.That(host.TryGetMountedScreen(ScreenScheduler.Id(i), out var mounted), Is.True);
+					Assert.That(mounted, Is.SameAs(targets[i]));
+				}
+				Assert.That(host.TryGetMountedScreen("alarms", out _), Is.False, "HUD-only panel is not a physical mount");
+				var renderer = interior.transform.Find("RadarScreenSurface").GetComponent<Renderer>();
+				renderer.enabled = false;
+				Assert.That(host.TryGetScreen("radar", out _), Is.True, "texture allocation alone is not mounted evidence");
+				Assert.That(host.TryGetMountedScreen("radar", out _), Is.False);
+				renderer.enabled = true;
+				var material = renderer.sharedMaterial;
+				material.mainTexture = targets[1];
+				Assert.That(host.TryGetMountedScreen("radar", out _), Is.False, "wrong target on the actual surface");
+				material.mainTexture = targets[0];
 				host.Enabled = false;
 				for (var i = 0; i < 5; i++)
 				{
 					Assert.That(targets[i] == null || !targets[i].IsCreated(), Is.True);
 					Assert.That(host.TryGetScreen(ScreenScheduler.Id(i), out var off), Is.False);
+					Assert.That(host.TryGetMountedScreen(ScreenScheduler.Id(i), out _), Is.False);
 					Assert.That(off, Is.Null);
 				}
 				host.Enabled = true;

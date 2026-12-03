@@ -45,7 +45,7 @@ Under `artifacts/release/<label>/`:
 | `release-manifest.json` | Version/commit/dirty state, exact download sizes and hashes, full harbor inventory, schemas/source digests, exclusions and smoke summary |
 | `payload-inventory.json` | All intended source files, sizes/hashes and per-root totals/hash receipts |
 | `mac/`, `windows/` | Players and `build-report.json` with scene and packed-asset inventories |
-| `smoke/result/` | Installed Mac smoke JSON, PNGs and closed recording |
+| `smoke/result/`, `smoke/result-no-displays/`, `smoke/result-mounted/` | Flat-overlay control, no-displays control, and mounted-console smoke JSON, PNGs and closed recordings |
 | `logs/` | Preflight/build/package/player logs and Windows ZIP CRC/listing checks |
 | `windows-smoke/` | A later actual Windows run, once recorded |
 
@@ -60,6 +60,8 @@ Both platforms keep `-ferrysim-smoke <absolute-folder>`. A harbor-first player s
 The harbor route selects Astoria (stop `89`), T-class, `2025-07-16` at 12:18 local, with actual traffic. It uses the real catalog and atomic launcher, waits for the scene's ten-frame actual terrain/skyline readiness gate, drives both engines astern for ten simulated seconds, captures wheelhouse and chase, closes its recording and quits. It fails on missing/unpackaged data, tile failure/timeout, no traffic, invalid state, insufficient movement, depth/time coverage holds, missing/blank screenshots, recording failure or logged errors.
 
 `smoke.json` retains `passed`, `failures`, build/platform/environment and screenshot fields used by the release script. It adds `scene: "Harbor"`, `working_directory`, and `harbor` containing the selected landing/date, tile readiness/content counts, runtime/depth/traffic digests, traffic counts and coverage counters. A passing verdict requires actual screenshot files as well as JSON. The screenshot colour check detects blank frames; review the images before publishing.
+
+The Mac gate runs all three presentation modes: flat overlays (`-ferrysim-console-screens 0`), no displays (also `-ferrysim-smoke-no-displays`), and the mounted console (`-ferrysim-console-screens 1 -ferrysim-hud-preset console`). The mounted run retains the same ten-second astern drive and then returns the controls to neutral to verify changing displayed engine RPM on both monitors. It requires actual bound render targets on all four physical surfaces, a complete radar sweep with real echoes, chart geometry and traffic targets, and nonblank individual mounted-screen PNGs. It does not use flat visibility flags as a proxy for mounted content.
 
 The short 1280×720 smoke is functional acceptance. It does not accept the design's 1920×1080 multi-route memory, event-frame or first-view budgets. Report measured diagnostics separately; Windows runtime and full budget acceptance remain pending until executed on the target PC.
 

@@ -104,6 +104,19 @@ namespace FerrySim.Console
 			texture = _enabled && _built && index >= 0 ? _panels[index].Target : null;
 			return texture != null;
 		}
+		/// <summary>Evidence of a real enabled physical surface bound to its own live render target, not just a HUD copy.</summary>
+		public bool TryGetMountedScreen(string screenId, out RenderTexture texture)
+		{
+			texture = null;
+			var i = ScreenScheduler.Index(screenId);
+			if (!_enabled || !_built || i < 0 || i >= _surfaces.Length) return false;
+			var surface = _surfaces[i];
+			var target = _panels[i].Target;
+			if (surface == null || !surface.enabled || !surface.gameObject.activeInHierarchy ||
+				surface.sharedMaterial == null || surface.sharedMaterial.mainTexture != target || !target.IsCreated()) return false;
+			texture = target;
+			return true;
+		}
 		private void OnEnable() { if (_enabled) Build(); }
 		private void OnDisable() => Release();
 		private void OnDestroy() => Release();

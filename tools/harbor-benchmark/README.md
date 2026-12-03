@@ -39,6 +39,8 @@ python3 tools/harbor-benchmark/run_mac.py \
 
 Select one matrix entry with `--scenario astoria-traffic0-displays1`. `--quick` runs only 60 simulated seconds, labels the journey incomplete and is instrumentation verification. It cannot accept a long route. Existing result folders are refused. The evidence includes every raw frame, including minute stalls and captures. Controls explain tails; they never erase an event-frame violation.
 
+Keep the default flat overlay run as a control. Repeat the same scenario with `--console-screens on --hud-preset console` in a different output directory to verify the mounted pictures. The route's `scenario.json` distinguishes the presentation mode and records `mounted_console` evidence from the four actual surface bindings, swept radar spokes, chart content and both displayed RPM changes. Traffic targets are required when the scenario enables traffic. Missing evidence is a functional failure, not a zero-cost display. Mounted `chart_tick_ms` is nonzero only on the completed frame that refreshed the scheduled plotter; no stale timing is repeated on intervening slots.
+
 Repeat `--player-arg` to append literal player arguments, for example `--player-arg=-ferrysim-audio-volume --player-arg=0`. Use the equals form for a token beginning with a hyphen. Tokens retain their order through the lock-owning child process and are recorded in `command.json` and `process.json`'s `extra_player_args`.
 
 ## Windows, from an empty working folder
