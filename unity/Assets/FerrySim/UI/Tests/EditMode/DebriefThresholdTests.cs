@@ -37,6 +37,34 @@ namespace FerrySim.UI.Tests.EditMode
 		}
 
 		[Test]
+		public void OptionsThreshold_DrivesLegacyDebrief_WithoutOverridingRecordedHistory()
+		{
+			var settings = SettingsStore.InMemory();
+			settings.DistanceUnit = DistanceUnit.Metres;
+			settings.DepthAlarmMetres = 0.5;
+			var view = new WheelhouseView(settings, HudLayoutStore.InMemory());
+			try
+			{
+				var debrief = view.Debrief;
+				debrief.Show(TelemetryCsv.Parse(CsvWithThresholds(includeThresholds: false), "legacy.csv"), null);
+				Assert.That(debrief.DepthAlarmThresholdMetres, Is.EqualTo(0.5));
+				Assert.That(debrief.Events.Count(e => e.Kind == DebriefEventKind.DepthAlarm), Is.Zero);
+				view.Options.DepthAlarm.Adjust(2);
+				Assert.That(settings.DepthAlarmMetres, Is.EqualTo(1.5));
+				Assert.That(debrief.DepthAlarmThresholdMetres, Is.EqualTo(settings.DepthAlarmMetres));
+				Assert.That(debrief.Events.Where(e => e.Kind == DebriefEventKind.DepthAlarm).Select(e => e.Time), Is.EqualTo(new[] { 5.0, 14.0 }));
+				Assert.That(Note(debrief), Does.Contain("reconstructed from the recording").And.Contain("using the current threshold: below 1.5 m"));
+
+				debrief.Show(TelemetryCsv.Parse(CsvWithThresholds(), "history.csv"), null);
+				view.Options.DepthAlarm.Adjust(-2);
+				Assert.That(debrief.DepthAlarmThresholdMetres, Is.EqualTo(0.5));
+				Assert.That(debrief.Events.Where(e => e.Kind == DebriefEventKind.DepthAlarm).Select(e => e.Time), Is.EqualTo(new[] { 5.0 }));
+				Assert.That(Note(debrief), Does.Contain("reconstructed from the recording").And.Contain("recorded threshold in force at each sample"));
+			}
+			finally { view.Dispose(); }
+		}
+
+		[Test]
 		public void Debrief_SaysWhichThresholdItsDepthAlarmsUse()
 		{
 			var debrief = new DebriefScreen();
@@ -83,10 +111,12 @@ namespace FerrySim.UI.Tests.EditMode
 		private static string Note(DebriefScreen debrief) => debrief.Q<Label>("debrief-events-note")?.text;
 
 		/// <summary>Rows every 0.5 s for 20 s with a <c>depth_alarm_threshold_m</c> column after the CLI columns.</summary>
-		private static string CsvWithThresholds()
+		private static string CsvWithThresholds(bool includeThresholds = true)
 		{
 			var builder = new StringBuilder("# ferrysim-csv: 1\n# vessel: t-class\n# source: unity\n");
-			builder.Append(string.Join(",", TelemetryCsv.Columns)).Append(',').Append(ThresholdColumn).Append('\n');
+			builder.Append(string.Join(",", TelemetryCsv.Columns));
+			if (includeThresholds) builder.Append(',').Append(ThresholdColumn);
+			builder.Append('\n');
 			for (var i = 0; i <= 40; i++)
 			{
 				var time = i * 0.5;
@@ -95,9 +125,9 @@ namespace FerrySim.UI.Tests.EditMode
 				builder.Append(time.ToString("F3", CultureInfo.InvariantCulture))
 					.Append(",100.000,200.000,45.0000,4.1156,0.0000,0.0000,8.0000,45.000,8.0000,1200.00,1200.00,480.00,480.00,ahead,ahead,0.000,0.000,")
 					.Append(depth.ToString("F3", CultureInfo.InvariantCulture))
-					.Append(",0.0,0.5000,0.5000,0.0000,")
-					.Append(threshold.ToString("0.0##", CultureInfo.InvariantCulture))
-					.Append('\n');
+					.Append(",0.0,0.5000,0.5000,0.0000");
+				if (includeThresholds) builder.Append(',').Append(threshold.ToString("0.0##", CultureInfo.InvariantCulture));
+				builder.Append('\n');
 			}
 
 			return builder.ToString();
