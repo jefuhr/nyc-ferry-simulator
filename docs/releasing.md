@@ -16,6 +16,24 @@ scripts/release.sh --allow-dirty
 
 The script acquires `heavy.lock` before `unity.lock` for every Unity invocation, including preflight and the installed-player smoke, and releases both between steps. Other heavy packaging steps take `heavy.lock` alone. **Do not wrap `release.sh` in `heavy.lock`: BSD `lockf` is not reentrant and a second acquisition deadlocks.** Internally locking harbor, harbor-environment and traffic builders are not called by this script and must never be enclosed in an outer heavy lock.
 
+## v0.5 processed-data exception (approved December 3, 2026)
+
+For this revision only, Juliet approved using the existing November 11, 2026 processed-data snapshot instead of requiring a fresh rebuild from raw sources. Build and check the revision against those exact bytes. The snapshot contains 2,657 regular files (1,141,557,441 logical bytes) under `data/processed/`; its AIS and slice directories were prepared November 10, and the harbor directory November 11.
+
+| Relative snapshot directory | Files | Logical bytes | Directory manifest SHA-256 |
+|---|---:|---:|---|
+| `ais/` | 2 | 16,833,285 | `838d57e869d7ec5806a25f9433dd2e46dd78c1bb19ebbbbd027891d2fa227fac` |
+| `lower-east-river/` | 192 | 77,033,516 | `8940c0591cc6f3ffa799a0bf6bbb5272661b58d636288b529eed3b64a999943f` |
+| `harbor/` | 2,463 | 1,047,690,640 | `bf96dc5cc0098bcf5c18b30f72847086596cea061aa3c554a499d5235a63acc5` |
+
+These digests are SHA-256 of deterministic JSONL manifests, one per directory: all descendants sorted by relative POSIX path; each directory row is `["directory","relative/path"]` and each regular file row is `["file","relative/path",byte_length,"file_sha256"]`. Serialize each row as compact ASCII-escaped JSON (no spaces) followed by LF. The source and copied snapshot manifests matched before and after validation; retain the full manifests with the check evidence. Do not substitute a different snapshot merely because it has the same file count.
+
+The October 22 pinned transit feed (`data/manifests/nycferry-gtfs.json`) is no longer served at the pinned URL with its pinned size of 35,889 bytes and SHA-256 `f899fc9f6c17349cd802436228849e81b15d64f295442f49c0352f90d8eeaa9a`. The December 3 download was 80,251 bytes, SHA-256 `b0cd76e59bfe1ddccd97adac0087b43e0d5e8aaaddce3f48370eda7dd8031e03`. Both ferry stop inventories contain 24 stops, but only 23 IDs match. Stop `111` (Gov. Island/Yankee Pier) in the snapshot is not stop `65` (Governors Island) in the new feed: their coordinates are about 636 m apart. Do not repin, substitute one stop for the other, or reassign landing evidence under this exception.
+
+A clean raw rebuild and the following raw-to-contact tests remain **unverified**, not passing: `test_survey_fit_contacts.py::test_exact_changed_contact_stop_set_and_unchanged_governors_island`, `test_survey_holds.py::test_held_contacts_identity_name_and_both_start_poses_match_shipped`, and `test_survey_slip_support.py::test_committed_survey_restores_only_three_faces_without_changing_chart_flags`. They fail at the missing/unverified original feed guard before reaching their intended assertions. The processed snapshot can support the other checks and offline payload validation; it cannot prove those raw reconstruction assertions.
+
+**Proposed check-script treatment (not implemented):** keep the normal full gate strict. If a future approved, explicitly selected snapshot-exception mode is needed, require all three exact manifest digests and record the approval and snapshot identity. Run every check, preserve the three raw-to-contact test failures and report them separately as “unverified: approved snapshot exception” only if the expected failing prerequisite is confirmed; any other failure remains a failure. Never skip or weaken those tests, report the ordinary complete gate as green, or automatically accept a changed feed. Restore the archived original inputs and rerun the raw rebuild/tests, or perform a separately reviewed feed/landing migration, to retire the exception.
+
 ## Inventory and preflight
 
 `unity/Assets/FerrySim/Build/Editor/harbor-payload.json` is the single root configuration. Its `roots` array lists the terrain, skyline, environment, runtime, each of the 28 explicit traffic date folders, source contact/index files, both vessels, surface parameters and landing audit. The canonical geoid files travel inside `runtime/`. The surface parameters and audit are also the scene's referenced TextAssets; their source bytes are included in the inventory for review.
