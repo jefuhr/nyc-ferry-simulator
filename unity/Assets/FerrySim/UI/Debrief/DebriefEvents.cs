@@ -135,8 +135,8 @@ namespace FerrySim.UI
 	/// the next, so its length is the shift time), contact episodes (touches closer together than the
 	/// contact indicator's hold time are one episode, as on the panel) and depth alarms (the panel's own
 	/// <see cref="DepthAlarm"/> logic run over the recording). When the recording carries the threshold in
-	/// force at each sample, the alarms are the ones the learner had; otherwise they are a retrospective
-	/// reconstruction at the threshold given, which the debrief labels as such. A run with traffic adds its CPA
+	/// force at each sample, the reconstruction uses that history; otherwise it uses the threshold given.
+	/// Neither reconstruction is a live alarm event log. A run with traffic adds its CPA
 	/// alarms, collisions and the vessels it started alongside from its traffic event log, as the run raised them at its physics
 	/// steps.
 	/// </summary>

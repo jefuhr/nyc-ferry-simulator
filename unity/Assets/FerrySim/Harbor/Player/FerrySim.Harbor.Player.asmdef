@@ -12,7 +12,8 @@
 		"FerrySim.Core",
 		"FerrySim.Unity.Harbor.Scenarios",
 		"FerrySim.Radar",
-		"FerrySim.Chartplotter"
+		"FerrySim.Chartplotter",
+		"FerrySim.Console"
 	],
 	"overrideReferences": true,
 	"precompiledReferences": [

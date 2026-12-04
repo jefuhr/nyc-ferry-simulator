@@ -1,5 +1,5 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
+using FerrySim.Controls;
 
 namespace FerrySim.World
 {
@@ -13,6 +13,8 @@ namespace FerrySim.World
 	[RequireComponent(typeof(Camera))]
 	public sealed class CameraRig : MonoBehaviour
 	{
+		private CameraActionReader _input;
+
 		public enum Mode
 		{
 			FreeFly,
@@ -78,28 +80,52 @@ namespace FerrySim.World
 			freeFly = freeFlyController;
 			chase = chaseController;
 			wheelhouse = wheelhouseController;
+			ApplyHold();
 			ApplyMode();
 		}
 
-		private void OnEnable() => ApplyMode();
+		/// <summary>True while camera input is held because the player is typing.</summary>
+		public bool TextEntryHeld { get; private set; }
+
+		/// <summary>
+		/// Holds (true) or releases (false) every camera key, button and axis this rig and its three controllers read,
+		/// rebound ones included: view selection, bow and focus keys, recentre, look, orbit, scroll and free-fly movement.
+		/// The cameras keep following, easing and presenting; nothing about their current view is reset. On release a
+		/// button needs a fresh press. Controllers assigned or enabled while held start held.
+		/// </summary>
+		public void SetTextEntryHeld(bool held)
+		{
+			TextEntryHeld = held;
+			_input?.SetHeld(held);
+			ApplyHold();
+		}
+
+		private void ApplyHold()
+		{
+			if (freeFly != null) freeFly.SetInputHeld(TextEntryHeld);
+			if (chase != null) chase.SetInputHeld(TextEntryHeld);
+			if (wheelhouse != null) wheelhouse.SetInputHeld(TextEntryHeld);
+		}
+
+		private void OnEnable() { _input = new CameraActionReader(); _input.SetHeld(TextEntryHeld); ApplyMode(); }
+		private void OnDisable() { _input?.Dispose(); _input = null; InputBindingService.Instance.SetFreeFly(false); }
 
 		private void Update()
 		{
-			var keyboard = Keyboard.current;
-			if (!keyboardShortcuts || keyboard == null)
+			if (!keyboardShortcuts || _input == null)
 			{
 				return;
 			}
 
-			if (keyboard.f1Key.wasPressedThisFrame)
+			if (_input[ActionIds.ViewFreeFly].WasPressedThisFrame())
 			{
 				CurrentMode = Mode.FreeFly;
 			}
-			else if (keyboard.f2Key.wasPressedThisFrame)
+			else if (_input[ActionIds.ViewChase].WasPressedThisFrame())
 			{
 				CurrentMode = Mode.Chase;
 			}
-			else if (keyboard.f3Key.wasPressedThisFrame)
+			else if (_input[ActionIds.ViewWheelhouse].WasPressedThisFrame())
 			{
 				CurrentMode = Mode.Wheelhouse;
 			}
@@ -107,6 +133,7 @@ namespace FerrySim.World
 
 		private void ApplyMode()
 		{
+			InputBindingService.Instance.SetFreeFly(mode == Mode.FreeFly);
 			if (freeFly != null)
 			{
 				freeFly.enabled = mode == Mode.FreeFly;

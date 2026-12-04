@@ -192,10 +192,11 @@ smoke_mac() {
 	hdiutil detach "$SMOKE/mount" -quiet || hdiutil detach "$SMOKE/mount" -force -quiet
 	verify_payload "$INSTALLED/Applications/$PRODUCT.app/Contents/Resources/Data/StreamingAssets" mac || fail "the installed DMG copy has an invalid harbor payload"
 	# No repository working directory, paths or inherited environment. The extracted app can read only its own payload.
-	# Twice: the displays on (the candidate's verdict) and off (the memory comparison the coordinator asked for).
-	local status=0 status_off=0
-	run_smoke "$SMOKE/result" "" || status=$?
-	run_smoke "$SMOKE/result-no-displays" "-no-displays" -ferrysim-smoke-no-displays || status_off=$?
+	# Preserve flat overlays and no-displays controls; also verify the ordinary mounted console itself.
+	local status=0 status_off=0 status_mounted=0
+	run_smoke "$SMOKE/result" "" -ferrysim-console-screens 0 || status=$?
+	run_smoke "$SMOKE/result-no-displays" "-no-displays" -ferrysim-console-screens 0 -ferrysim-smoke-no-displays || status_off=$?
+	run_smoke "$SMOKE/result-mounted" "-mounted" -ferrysim-console-screens 1 -ferrysim-hud-preset console || status_mounted=$?
 	python3 -I - "$SMOKE/result" <<'PYSMOKE'
 import json, pathlib, sys
 folder = pathlib.Path(sys.argv[1])
@@ -203,6 +204,7 @@ r = json.loads((folder / 'smoke.json').read_text())
 h = r.get('harbor', {})
 assert r.get('passed') is True and not r.get('failures'), r.get('failures')
 assert r.get('scene') == 'Harbor' and h.get('tiles_ready') is True
+assert h.get('display_mode') == 'flat'
 assert r.get('repository_fallback_available') is False
 assert h.get('landing_stop_id') == '89' and h.get('traffic_enabled') is True
 assert h.get('traffic_roster', 0) > 0 and h.get('traffic_active', 0) > 0
@@ -214,6 +216,26 @@ print('harbor installed-player smoke: passed, Astoria, real tiles + environment 
 PYSMOKE
 	[[ $status -eq 0 ]] || fail "the smoke run failed (exit $status); see $SMOKE/result/smoke.json"
 	[[ $status_off -eq 0 ]] || fail "the no-displays smoke run failed (exit $status_off); see $SMOKE/result-no-displays/smoke.json"
+	[[ $status_mounted -eq 0 ]] || fail "the mounted smoke run failed (exit $status_mounted); see $SMOKE/result-mounted/smoke.json"
+	python3 -I - "$SMOKE/result-mounted" <<'PYMOUNTED'
+import json, pathlib, sys
+folder = pathlib.Path(sys.argv[1])
+r = json.loads((folder / 'smoke.json').read_text())
+h = r['harbor']
+m = h['mounted_console']
+assert r['passed'] and not r['failures'] and not r['repository_fallback_available']
+assert h['display_mode'] == 'mounted' and m['passed'] and m['mounted']
+assert m['radar_swept_spokes'] == m['radar_required_spokes'] > 0
+assert m['radar_echo_bins'] >= m['radar_minimum_echo_bins']
+assert m['chart_vertices'] > 0 and m['chart_targets_drawn'] > 0 and m['chart_static_renders'] > 0
+for side in ('port', 'starboard'):
+	assert m[f'{side}_initial_rpm'] is not None and m[f'{side}_changed_rpm'] is not None
+	assert m[f'{side}_initial_rpm'] != m[f'{side}_changed_rpm']
+for name in ('radar', 'plotter', 'engine-port', 'engine-starboard'):
+	assert m['captures'][name]['colours'] > 50
+	assert (folder / f'smoke-mounted-{name}.png').stat().st_size > 0
+print('harbor installed-player mounted smoke: passed, full sweep, chart and both changing engine readouts')
+PYMOUNTED
 	# Preserve the installed copy for review. Its location and cwd are in smoke.json.
 }
 
@@ -241,6 +263,8 @@ manifest = {
 	"mac_smoke_run": {key: smoke.get(key) for key in keys},
 	"mac_smoke_peak_rss_bytes": int(open(os.path.join(out, "smoke", "result", "rss-peak-bytes.txt")).read()),
 	"mac_smoke_no_displays_peak_rss_bytes": int(open(os.path.join(out, "smoke", "result-no-displays", "rss-peak-bytes.txt")).read()),
+	"mac_smoke_mounted": {key: value for key, value in json.load(open(os.path.join(out, "smoke", "result-mounted", "smoke.json"))).items() if key in keys},
+	"mac_smoke_mounted_peak_rss_bytes": int(open(os.path.join(out, "smoke", "result-mounted", "rss-peak-bytes.txt")).read()),
 	"windows_run": "not run yet: built and inspected on macOS; scripts/record-windows-smoke.sh records a run on a PC",
 }
 with open(os.path.join(out, "release-manifest.json"), "w") as handle:

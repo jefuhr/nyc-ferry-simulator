@@ -38,7 +38,53 @@ The grid has 36 candidates: north/east indices -2 through 3, 4000 m squares in t
 
 Harbor downloads append records in `data/manifests/<source>-harbor.json` and share the existing raw source directories. Reads verify the original plus the additive manifest, rejecting conflicting pins. Original manifests and existing raw files stay unchanged: the slice's merged-depth metadata hashes those original manifests, so appending harbor entries directly to them would change the slice's output bytes. Harbor fetch never refreshes existing pinned files or catalogues and does not support `--force`.
 
-Outputs live in `data/processed/harbor/tiles/<id>/`, with every candidate and output SHA-256 in `index.json`. `raw_sources.json` records each tile's raw dependencies; validation verifies their hashes against the original/additive manifests. `build_metrics.json` measures elapsed time and peak RSS in an isolated subprocess for each tile. Tile processing runs serially under `$HOME/FerrySim-cache/heavy.lock`, including CUDEM mosaics. A subset build preserves the previous index entries for other tiles; validation still checks every active tile and fails on unbuilt ones.
+Outputs live in `data/processed/harbor/tiles/<id>/`, with every candidate and product SHA-256 in `index.json`. `raw_sources.json` records each tile's raw dependencies; validation verifies their hashes against the original/additive manifests. `tiles/<id>/build_metrics.json` measures elapsed time and peak RSS in an isolated subprocess for each tile, plus lock wait/startup time. `harbor/build_metrics.json` collects those measurements by tile ID. These reports and `build.log` remain on disk but are excluded from product hashes and the deterministic index; no consumer should pin their bytes. Tile processing runs serially under `$HOME/FerrySim-cache/heavy.lock`, including CUDEM mosaics. A subset build preserves other tiles' product pins and moves any legacy embedded metrics into the unhashed report; validation still checks every active tile and fails on unbuilt ones.
+
+### Repeatable offline harbor rebuild
+
+From the repository root, with the cached inputs and existing Python environment:
+
+```sh
+scripts/rebuild-harbor.sh
+# Or use an existing interpreter without installing anything:
+FERRYDATA_PYTHON=/absolute/path/to/existing/python scripts/rebuild-harbor.sh
+# Keep a separate runtime candidate for review:
+scripts/rebuild-harbor.sh --out artifacts/harbor-rebuild/runtime-candidate
+```
+
+The script runs `ferrydata build --harbor`, `ferrydata export-unity --harbor`,
+`ferrydata.world3d refresh`, `ferrydata.harbor_runtime build`, then
+`ferrydata.harbor_runtime verify --harbor data/processed/harbor`. It stops on the
+first failure and prints `DIGEST <sha256>` only after verification. It fetches no
+inputs or packages; the default `uv run --no-sync` requires an existing environment.
+Do not wrap this script or `ferrydata build --harbor` in `heavy.lock`: the tile
+builder acquires it per subprocess. The script locks only terrain refresh and
+runtime export separately.
+
+Terrain does depend on landing structures: `barge_lnams` reads segment kinds and
+LNAMs to omit landing barges from fixed terrain walls. `refresh` uses the cheapest
+provably equivalent step. It checks every depth, geoid and shoreline input against
+the previous terrain source pins, verifies all terrain content files, and compares
+current per-tile omitted shore IDs with `structures.left_out_barges` in the terrain
+index. If all match, only landing source hashes in `3dtiles/index.json` are relinked;
+GLBs and tilesets stay byte-identical. This also works for legacy terrain indices.
+Changed depth, geoid, shoreline, active tiles or barge exclusions require the
+existing full terrain builder; missing or corrupt products fail without relinking.
+Terrain geometry generation is unchanged. The runtime gate then checks every
+terrain source against the tile index and actual bytes, including depth rasters.
+
+Two complete builds from identical cache/code have identical product hashes,
+`index.json` bytes and runtime `DIGEST`, even though report timings differ. A build
+failure stops the chain; it does not roll back already rebuilt tile products. Keep
+a separate snapshot before rebuilding if the shipped processed pack must remain
+available. The runtime builder preserves its previous pack on failure.
+
+This command rebuilds tiles, contacts, terrain linkage and runtime only. Environment,
+traffic, skyline and chart packs remain separate pipelines. Changed inputs to those
+packs require their documented rebuilds before release. This command never updates
+committed release pins. Review every downstream runtime, terrain/index, contact and
+chart dependency before adopting a new digest; release preflight also checks these
+links (see `docs/releasing.md`).
 
 Depth rasters share one exact 1/9 arc-second lattice anchored at 0° latitude/longitude, using nearest-neighbour sampling to remove small origin/resolution rounding differences between CUDEM source headers. The conservative merge reads a further 100 m support halo so its 60 m shoreline buffer agrees at tile boundaries. It never fills missing CUDEM cells or extrapolates individual soundings; missing cells whose centres lie in charted DEPARE water fail validation. The Battery MLLW/NAVD88 offset is a disclosed constant across the harbor, not a spatial VDatum transformation. CO-OPS outputs list current prediction and water-level station metadata within each grown square; harbor v1 does not fetch additional prediction time series. Harbor v1 excluded landing faces, contact geometry and the Unity export; wave 2 adds the first two (below), and the harbor's Unity import is wave 2b.
 
@@ -302,3 +348,152 @@ The floor is evidence that a boat floated there at that level, not a survey: it 
 `landing_faces.geojson` carries `properties.berths`, each with a stable id, name, order, selected face and outward normal. Every single-berth stop is named `Main berth`. Pier 11 is ordered `Outer pontoon (east)` (`enc:02261FA117EFB198`), `North pontoon` (`enc:0226111D16AAB198`), `South pontoon` (`enc:0226015B0512B198`). This order comes from the current crew note and default, not identifiers in code. The fourth pontoon `02260848030BB198` remains contact structure but is not a selectable berth. The slice and harbor contacts exports use identical optional version-2 fields; `berth_id` is never invented on a fixed structure. A legacy single fixed face has catalog id `stop:<stop_id>`.
 
 The berth-use note does not raise geometry confidence or change `verification`: all three Pier 11 faces retain `needs-crew-verification`. The World separately labels each one's berth use as crew-reported and keeps the face/depth/clearance caveat. The dry MORFAC points in the east/north corridors are disclosed as points, not invented collision polygons. Captain review must settle their role and clearance.
+
+### Surveyed landing poses and layout (C8)
+
+For the reviewed faces (4, 24, 138, and the held candidate at 20), every assigned landed GPS point must lie at least 1.0 m outward before the survey export adds crew-reported water-side support, with slip names and minimum distance.
+The independent chart-verification flag is unchanged. On a pose fitted from those same GPS points, outward placement is true by construction and is not independent evidence.
+On the retained charted outline at stop 24, the GPS support is independent of the outline. The unchanged contact-clearance and depth gates remain independent safeguards for every start.
+
+`data/manifests/landing-survey.json` is optional and validated against
+`docs/contracts/landing-survey.schema.json`, without additional dependencies.
+An absent file and an empty `stops` object produce identical landing files,
+`contacts.json` and runtime pack bytes, including `DIGEST`. Survey provenance is
+scoped to each measurement; changing one stop never changes another stop's records.
+The tracked manifest contains explicitly estimated crew-GPS fits described below;
+absent stops retain their existing geometry.
+
+A stop contains `barges` keyed by the existing physical `berth_id`:
+`enc:<LNAM>` or `derived-barge:<stop>:<shore>`. A pose supplies **all four** of
+`centre`, `heading`, `length` and `width`. The surveyed rectangle replaces that
+outline and retains its identity, including when replacing a charted pontoon.
+Each numeric leaf is `{value, unit, source, method, confidence}` in C8's shape.
+Positions are `[latitude, longitude]` degrees within the harbor envelope;
+headings of long axes are in `[0,180)`, face bearings and landed headings in
+`[0,360)`. Dimensions must be positive metres and length must be at least width.
+Invalid units, missing provenance, duplicate keys/identities, partial poses and
+unknown/non-candidate berth identities are errors, not silently ignored overrides.
+
+`berths[].face_bearing` chooses the outline edge whose outward normal is nearest
+the supplied true bearing, including a short end. When present, the survey's
+`berths` list replaces the selectable faces of that barge; `is_ferry_berth:false`
+excludes a face while retaining the physical outline and its contact segments.
+An all-false list exports no selectable berth and adds a named, passing report-only
+`WARNING` to validation; it does not waive any existing check. Existing berth
+orders remain stable. Additional faces take orders after the highest existing
+order, in survey file order, while `berth_id` and `structure_id` remain unchanged.
+The crew `name` is exported as an `alias`, preserving the existing display name.
+`landed_heading` is optional, and is converted to radians true in runtime output.
+
+Trust order is crew landed headings and berth names, reviewed 3D reconstructions
+of crew footage, measured public aerial imagery, the ENC polygon, then the derived
+35 × 90 ft rectangle with its nominal 85 ft gangway. Survey source/method/confidence
+remain explicit: a pose sets `source` and `outline_source` to `surveyed`, carries
+the original measurements in `survey`, and uses the lowest confidence of its four
+pose values. A face survey overrides the automatic face selector; its evidence
+retains the separate chart verification result. A survey does not assert depth,
+under-keel clearance, contact eligibility or operational start acceptance. When a
+pose moves, chart-side checks are recomputed for neighbouring faces of that stop;
+their outline geometry and identities stay fixed. `candidate_evidence` retains
+the original chart/AIS candidate diagnostics; the explicit survey blocks describe
+the replacement geometry.
+
+`landing_structures.geojson` carries the survey and optional `survey_local` layout.
+The harbor runtime exporter reads this pinned build product, never a mutable live
+survey file. Each barge in `runtime/landings.json` can carry `gangways`, `piles`,
+`canopy` and `shore`; absent inputs remain absent. Positions have `_ne_m` suffixes,
+dimensions/heights `_m`, and long-axis headings `_rad`; all use world north/east
+metres and radians true. A shore outline is `geometry_ne_m`. Fixed hinge/pile/shore
+heights remain NAVD88; canopy eave heights remain above the floating barge deck.
+A canopy without a heading inherits the surveyed barge heading, or the existing
+outline's long axis when only canopy layout was measured. Every local block retains
+per-measurement provenance. Per-face `alias`, `landed_heading` and survey evidence
+are joined by physical id and order from `survey_berths` in the structure file.
+The existing slice contact exporter does not copy these new optional fields;
+`berth_name` and `berth_order` continue to use its existing contract.
+
+Each landing build writes `landing-survey-changes.json`: `stops[]` lists only stops
+whose outline or selectable-face geometry changed relative to the same build's
+unsurveyed baseline. Each barge has its stable `berth_id` and `before`/`after`
+`centre_ne_m`, long-axis `heading_rad`, `length_m`, `width_m` and
+`face_bearings_rad`. Removing the last selectable face is included, even when
+contact endpoints do not move; adding only layout metadata is not. For a slice the
+file is beside the landing products. Harbor tiles merge into one report at
+`data/processed/harbor/landing-survey-changes.json`, outside hashed tile products.
+The coordinator reviews this report before re-baselining any affected replays.
+
+For a plan review after building the landing:
+
+```sh
+PYTHONPATH=data-pipeline uv run --project data-pipeline python -m ferrydata.survey overlay --stop <id> --out artifacts/landing-survey/overlay.png
+```
+
+The PNG shows the chart shoreline, old and surveyed outlines, gangway hinge lines,
+pile centres (diameter circles only when measured), and a metre scale bar.
+`--processed <slice-or-tile-or-harbor-root>` and `--survey <json>` support isolated
+fixtures. An empty survey has no overlay; the helper refuses to invent measurements.
+
+### Crew GPS fitting (November 2026)
+
+`python -m ferrydata.survey_fit` writes a reproducible candidate, per-slip evidence,
+leave-one-stop-out chart checks, and 24 SVG overlays under
+`artifacts/landing-angles/`. `--write` also writes `landing-survey.json`. Run from
+`data-pipeline/` using `uv run --cache-dir .cache/uv python -m ferrydata.survey_fit`.
+It reads the committed crew slip file and cached, manifest-pinned chart products;
+no aerial imagery, network data or landed headings are used. Rebuilding first from
+those pinned sources is required if the processed chart products are absent.
+
+`landing-survey-holds.json` is an input to the fitter: a held stop emits no survey
+override and retains its shipped derived geometry, berth identity and start poses.
+Dumbo (20) is held for v0.5 because its low-confidence fit fails the chart-side and
+depth checks; the manifest records the before/after samples and evidence numbers.
+
+The GPS points belong to vessels, not the pontoon. Nearest-edge distances at the
+nine charted stops with slips yield 24 accepted fixes: mean **6.435540 m**, median
+**5.399238 m**, standard deviation **3.294359 m**, range **2.122182–15.956973 m**.
+The tenth charted stop, Governors Island, has no slips and is unchanged. The mean
+is the fitted antenna-to-face *proxy*, not a measured antenna-to-bow length:
+unknown headings, different receiver positions, finite edge endpoints, chart age
+and several-metre GPS error all contribute. The 20 m association ceiling is an
+explicit modelling filter; Pier 11 B1/B2/E1 remain excluded by review decision.
+Every sample, including rejected associations, remains in `fit-report.json`.
+
+For derived barges the fitter compares same-face and opposite-end layouts on the
+GPS principal axis and its perpendicular. The same-face centre is the mean GPS
+position shifted landward by the calibrated distance plus half the width; the
+opposite-end centre is midway between the two end groups. Published dimensions
+are 27.432 by 10.668 m. Feasible alternatives allow 5 m per-fix residual; among
+those, choose the smallest baseline centre shift plus long-axis rotation measured
+at half-length. This conservative tie-break is a prior, not evidence of the true
+layout. All fitted poses remain **low** confidence. A single fix retains the
+shoreline-derived heading and explicitly cannot determine orientation. Dimensions
+never expand. Brooklyn Navy Yard (120) and Battery Park City (136) are omitted
+because all their slips cannot fit one published-size barge and the evidence does
+not identify a unique single-face subset; their geometry remains unchanged pending
+LND-03 to LND-05 pontoon/layout evidence. Every rejected slip remains in the report.
+
+Charted outlines remain byte-for-byte source geometry; C8 pose fields would
+replace them with rectangles, so their measured poses appear in the report only.
+Chart slip association chooses the nearest edge and does not establish a vessel
+landed heading. Multiple slips on a face become one berth, with names joined in
+clockwise edge order. Evidence keeps every slip's unclamped distance along the
+face from its first vertex, signed distance off that face, and edge distance.
+For fitted barges these distances use the hypothesized face, not whichever short
+end happens to be closer to an endpoint GPS fix. Positions outside an edge's span
+remain visible; the 5 m noise allowance does not make them measured ramp locations.
+
+Pier 11 retains its three existing selectable faces/candidates. A/C and the
+nearest south-pontoon D associations annotate those pontoons, but D1/D2 nearest
+edges disagree, so that joined alias is a pontoon association, not proof of the
+selected face. B1/B2 and E1 remain unresolved; E1's nearest pontoon is the excluded
+`enc:02260848030BB198`. No candidate selection or crew-use policy was changed.
+
+`test_survey_fit.py` covers synthetic fits, calibration input sensitivity and exact
+manifest regeneration/schema validity. `test_survey_fit_contacts.py` rebuilds
+baseline and candidate contacts in temporary directories from the same cached
+inputs. Run it under `lockf -k "$HOME/FerrySim-cache/heavy.lock"`; it pins the 20
+stops with changed serialized contact records and the 11 derived stops with moved
+endpoints/normals (compared by contact ID), and proves the complete records for
+Governors Island, Brooklyn Navy Yard and Battery Park City byte-identical. Metadata and face-role changes also count as contact-byte
+changes. Pack adoption, benchmark pins and Unity replay baselines require separate
+coordinator review; a pipeline pass does not establish physical landing accuracy.

@@ -93,7 +93,7 @@ namespace FerrySim.Harbor
 			packs.BindHarborRuntime(runtimeFolder, pack, landings.Geometry);
 			var launcher = new HarborLauncher(runner, runtimeFolder, landings, surfaces);
 			var catalog = new HarborScenarioCatalog(landings, LoadVessels(), packs, trafficPacks: runner.TrafficPacks, marks: audit.Marks, launcher: launcher,
-				depths: new SharedDepthEnvironments(packs));
+				depths: new SharedDepthEnvironments(packs), runtimeStops: pack.Stops);
 			var harborFolder = Path.GetDirectoryName(runtimeFolder) ?? runtimeFolder;
 			var indexFile = Path.Combine(harborFolder, "index.json");
 			_services = new HarborIntegrationServices(context, pack, landings, catalog, launcher, new HarborWaterForwarder(new HarborDatum(pack.Geoid)), waterMaterial, indexFile);
@@ -224,7 +224,7 @@ namespace FerrySim.Harbor
 			Water.Bind(service);
 			RebuildPatches(service);
 			// A hidden radar does not Update. Rebind its run now so it cannot retain retired traffic packs.
-			if (Displays != null && Displays.Connected) Displays.Radar.Refresh();
+			Displays?.RebindRadars();
 			RunsBound++;
 		}
 
