@@ -8,8 +8,8 @@ using UnityEngine.UIElements;
 namespace FerrySim.UI.Tests.EditMode
 {
 	/// <summary>
-	/// Debrief depth alarms come from the threshold the learner actually had when the CSV records it, and
-	/// are labelled as a retrospective reconstruction when it does not (review finding 8). Guards against:
+	/// Debrief depth alarms are reconstructed using the recorded threshold history where available, and
+	/// are honestly labelled as reconstructed with or without that history. Guards against:
 	/// lowering today's threshold hiding an alarm the learner saw, raising it inventing alarms that never
 	/// went off, a reconstruction presented as a record, a malformed threshold column read as data, and the
 	/// writer dropping the recorded thresholds.
@@ -43,11 +43,16 @@ namespace FerrySim.UI.Tests.EditMode
 
 			debrief.Show(TelemetryCsv.Load(UIRepoPaths.Resolve(UIRepoPaths.SampleCrashStopCsv)), null);
 			Assert.That(Note(debrief), Is.Not.Null, "the debrief notes where its depth alarms come from");
-			Assert.That(Note(debrief), Does.Contain("retrospective, using the current threshold"), "the CLI sample records no threshold");
+			Assert.That(Note(debrief), Does.Contain("reconstructed from the recording"));
+			Assert.That(Note(debrief), Does.Contain("may differ from the alarms that sounded live"));
+			Assert.That(Note(debrief), Does.Contain("using the current threshold"), "the CLI sample records no threshold");
 
 			debrief.Show(TelemetryCsv.Parse(CsvWithThresholds(), "history.csv"), null);
-			Assert.That(Note(debrief), Does.Not.Contain("retrospective"));
-			Assert.That(Note(debrief), Does.Contain("recorded"));
+			Assert.That(Note(debrief), Does.Contain("reconstructed from the recording"));
+			Assert.That(Note(debrief), Does.Contain("may differ from the alarms that sounded live"));
+			Assert.That(Note(debrief), Does.Contain("recorded threshold in force at each sample"));
+			Assert.That(Note(debrief), Does.Not.Contain("as recorded"));
+			Assert.That(Note(debrief), Does.Not.Contain("current threshold"));
 		}
 
 		[TestCase("nan")]

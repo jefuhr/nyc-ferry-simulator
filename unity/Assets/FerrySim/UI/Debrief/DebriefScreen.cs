@@ -11,10 +11,10 @@ namespace FerrySim.UI
 	/// <summary>
 	/// Reviews a recorded run (a CLI or Unity telemetry CSV, or a recording handed over in memory): the
 	/// track, speed, heading, controls and rudder against time, gear shifts, contacts and depth alarms
-	/// marked where they happened, and a cursor that can be scrubbed from any plot, the track or the
+	/// marked from the recording, and a cursor that can be scrubbed from any plot, the track or the
 	/// timeline, with every value at the cursor listed beside the track. A note under the events says
-	/// whether the depth alarms are the recorded ones or a retrospective reconstruction at the current
-	/// threshold, and when that threshold is the unconfirmed default. A run with traffic also shows its CPA alarms and
+	/// that depth alarms are reconstructed, whether they use recorded thresholds or the current threshold,
+	/// and when that threshold is the unconfirmed default. A run with traffic also shows its CPA alarms and
 	/// collisions with traffic, and the vessels it started alongside, from the traffic event log beside its telemetry.
 	/// </summary>
 	public sealed class DebriefScreen : VisualElement, IPaletteAware
@@ -375,7 +375,7 @@ namespace FerrySim.UI
 			}
 			else if (DebriefEvents.UsesRecordedThresholds(Recording))
 			{
-				text = "Depth alarms as recorded: each uses the threshold in force at the time.";
+				text = "Depth alarms are reconstructed from the recording and may differ from the alarms that sounded live. Uses the recorded threshold in force at each sample.";
 				foreach (var threshold in Recording.DepthAlarmThreshold)
 				{
 					if (DepthAlarm.IsDefaultThreshold(threshold))
@@ -387,7 +387,7 @@ namespace FerrySim.UI
 			}
 			else
 			{
-				text = $"Depth alarms are retrospective, using the current threshold: below {InstrumentFormat.Distance(_threshold, _unit)} {DisplayUnits.Symbol(_unit)}" +
+				text = $"Depth alarms are reconstructed from the recording and may differ from the alarms that sounded live, using the current threshold: below {InstrumentFormat.Distance(_threshold, _unit)} {DisplayUnits.Symbol(_unit)}" +
 					(DepthAlarm.IsDefaultThreshold(_threshold) ? $" ({DepthAlarm.PlaceholderNote})." : ".");
 			}
 
