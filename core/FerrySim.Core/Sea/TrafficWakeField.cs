@@ -1,0 +1,535 @@
+using System;
+using FerrySim.Core.Contracts;
+using FerrySim.Core.Traffic;
+
+namespace FerrySim.Core.Sea
+{
+	/// <summary>One point of a vessel's recent track, as the wake field uses it.</summary>
+	public readonly struct WakePoint
+	{
+		public WakePoint(double north, double east, double age, double speed, double along)
+		{
+			North = north;
+			East = east;
+			Age = age;
+			Speed = speed;
+			Along = along;
+		}
+
+		public double North { get; }
+
+		public double East { get; }
+
+		/// <summary>Seconds since the vessel was here, at the query time.</summary>
+		public double Age { get; }
+
+		/// <summary>The vessel's speed over the ground here, m/s.</summary>
+		public double Speed { get; }
+
+		/// <summary>Distance from the vessel's present position back along the track's chords to here, m.</summary>
+		public double Along { get; }
+	}
+
+	/// <summary>
+	/// The wakes of the day's traffic as a sea surface (ADR 0006): a Kelvin wedge (<see cref="KelvinWake"/>) behind each moving
+	/// vessel of a <see cref="TrafficReplay"/>, summed in vessel order. The vessel the player replaces never makes a wake, nor do
+	/// static (moored) vessels or vessels slower than <see cref="KelvinWake.SpeedCutoff"/>.
+	/// <para>
+	/// A vessel's track is a polyline: its present position, then the replay's positions at the <see cref="KnotCount"/> pack times
+	/// that are whole multiples of <see cref="KnotSeconds"/> at or before now, newest first, back past the
+	/// <see cref="AgeLimit"/>. The knots do not slide with the query time, so the track between them is fixed. The polyline stops
+	/// at the first knot where the vessel is absent, and a vessel absent now has no wake. At a point, the nearest segment of the
+	/// polyline (the first of equals) gives the distance astern, the distance off the track, the age and the vessel's speed there.
+	/// </para>
+	/// <para>
+	/// Every member is a pure function of its arguments and the replay. The knots of the current window and a conservative reach
+	/// box per vessel are cached; a vessel is skipped only where its wake is provably zero, so the culled sum has the same bits
+	/// as the unculled one. The cache makes an instance unsafe to share between threads; use one instance per thread. Everything
+	/// is allocated at construction; queries allocate nothing.
+	/// </para>
+	/// </summary>
+	public sealed class TrafficWakeField : ISeaSurface
+	{
+		/// <summary>Spacing of the track's knots in pack time, s. Estimate: short against a turn, long against the cost.</summary>
+		public const double KnotSeconds = 4.0;
+
+		/// <summary>Knots in a track, the newest at or before the query time: they reach back 60 to 64 s.</summary>
+		public const int KnotCount = 16;
+
+		/// <summary>Points in a track: the present position and the knots.</summary>
+		public const int TrackPoints = KnotCount + 1;
+
+		/// <summary>Age at which a wake has gone, s.</summary>
+		public const double AgeLimit = KelvinWake.AgeLimit;
+
+		// The per-vessel speed bound's margins, so rounding in the replay's own arithmetic never escapes it: relative and m/s.
+		private const double SpeedMargin = 1.01;
+		private const double SpeedSlack = 0.1;
+
+		// Slack on every reach box, m.
+		private const double ReachSlack = 1.0;
+
+		private readonly TrafficReplay _replay;
+		private readonly bool _cull;
+		private readonly bool[] _wakes;
+		private readonly double[] _length;
+		private readonly double[] _size;
+		private readonly double[] _speedBound;
+
+		// The knot window: the pack time of its newest knot, each vessel's knots from it back (until the first absence), the
+		// chord length from the newest knot to each, and the box outside which the vessel's wake is zero for the whole window.
+		private double _window = double.NaN;
+		private readonly int[] _knots;
+		private readonly double[] _knotNorth;
+		private readonly double[] _knotEast;
+		private readonly double[] _knotSpeed;
+		private readonly double[] _knotAlong;
+		private readonly double[] _knotStep;
+		private readonly double[] _minNorth;
+		private readonly double[] _maxNorth;
+		private readonly double[] _minEast;
+		private readonly double[] _maxEast;
+
+		// One vessel's polyline for the query in hand.
+		private readonly double[] _north = new double[TrackPoints];
+		private readonly double[] _east = new double[TrackPoints];
+		private readonly double[] _age = new double[TrackPoints];
+		private readonly double[] _speed = new double[TrackPoints];
+		private readonly double[] _along = new double[TrackPoints];
+
+		/// <summary>
+		/// The wakes of <paramref name="replay"/>'s vessels. Simulation time t reads the replay at t + <paramref name="epochOffset"/>
+		/// (<see cref="TrafficRun.EpochOffset"/>). <paramref name="removedVessel"/> is the pack index of the vessel the player
+		/// replaces (<see cref="TrafficRun.RemovedVessel"/>), or −1. <paramref name="cull"/> false sums every vessel everywhere, for
+		/// tests: the result has the same bits.
+		/// </summary>
+		public TrafficWakeField(TrafficReplay replay, double epochOffset, int removedVessel, bool cull = true)
+		{
+			_replay = replay ?? throw new ArgumentNullException(nameof(replay));
+			if (double.IsNaN(epochOffset) || double.IsInfinity(epochOffset))
+			{
+				throw new ArgumentException("The epoch offset must be finite.", nameof(epochOffset));
+			}
+
+			EpochOffset = epochOffset;
+			RemovedVessel = removedVessel;
+			_cull = cull;
+			var pack = replay.Pack;
+			var count = replay.Count;
+			_wakes = new bool[count];
+			_length = new double[count];
+			_size = new double[count];
+			_speedBound = new double[count];
+			_knots = new int[count];
+			_knotNorth = new double[count * KnotCount];
+			_knotEast = new double[count * KnotCount];
+			_knotSpeed = new double[count * KnotCount];
+			_knotAlong = new double[count * KnotCount];
+			_knotStep = new double[count * KnotCount];
+			_minNorth = new double[count];
+			_maxNorth = new double[count];
+			_minEast = new double[count];
+			_maxEast = new double[count];
+			var any = false;
+			for (var v = 0; v < count; v++)
+			{
+				var vessel = pack.Vessels[v];
+				var hull = vessel.Hull;
+				_length[v] = hull.Length;
+				_size[v] = KelvinWake.SizeScale(hull.Length, hull.Beam, hull.Draft);
+				_speedBound[v] = vessel.Moving ? SpeedBound(pack.Reports, vessel) : 0.0;
+				_wakes[v] = v != removedVessel && vessel.Moving && vessel.Reports > 1 && _size[v] > 0 && _speedBound[v] >= KelvinWake.SpeedCutoff;
+				any |= _wakes[v];
+			}
+
+			IsCalm = !any;
+		}
+
+		/// <summary>The same field for a scenario's traffic, leaving out the vessel the run leaves out.</summary>
+		public static TrafficWakeField ForRun(TrafficRun run) =>
+			new TrafficWakeField((run ?? throw new ArgumentNullException(nameof(run))).Replay, run.EpochOffset, run.RemovedVessel);
+
+		/// <summary>True when no vessel can ever make a wake: none in the pack, or only static, slow or left-out ones.</summary>
+		public bool IsCalm { get; }
+
+		public TrafficReplay Replay => _replay;
+
+		/// <summary>Seconds from the pack's epoch to simulation time zero.</summary>
+		public double EpochOffset { get; }
+
+		/// <summary>The vessel left out, or −1.</summary>
+		public int RemovedVessel { get; }
+
+		/// <summary>Vessels in the pack.</summary>
+		public int Count => _wakes.Length;
+
+		/// <summary>The pack time at simulation time <paramref name="time"/>.</summary>
+		public double PackTime(double time) => time + EpochOffset;
+
+		/// <summary>The pack time of the newest knot at or before <paramref name="packTime"/>.</summary>
+		public static double KnotTime(double packTime) => Math.Floor(packTime / KnotSeconds) * KnotSeconds;
+
+		/// <summary>Whether the vessel can ever make a wake: moving, not left out and fast enough at some time.</summary>
+		public bool MakesWake(int vessel) => vessel >= 0 && vessel < _wakes.Length && _wakes[vessel];
+
+		/// <summary>The vessel's hull length, m.</summary>
+		public double Length(int vessel) => _length[vessel];
+
+		/// <summary>The vessel's <see cref="KelvinWake.SizeScale"/>, m.</summary>
+		public double SizeScale(int vessel) => _size[vessel];
+
+		public double Elevation(double north, double east, double time)
+		{
+			var packTime = time + EpochOffset;
+			if (IsCalm || !Finite(north) || !Finite(east) || !Finite(packTime))
+			{
+				return 0.0;
+			}
+
+			Prepare(packTime);
+			var sum = 0.0;
+			for (var v = 0; v < _knots.Length; v++)
+			{
+				if (_knots[v] == 0 || (_cull && Outside(v, north, east, 0.0)) || !Polyline(v, packTime, out var points))
+				{
+					continue;
+				}
+
+				sum += At(v, points, north, east);
+			}
+
+			return sum;
+		}
+
+		/// <summary>
+		/// A five-point stencil over the waterplane: the centre, the bow and stern at half the length along the heading, and the
+		/// port and starboard sides at half the beam. The elevation is their mean; the slopes are bow minus stern over the length
+		/// and starboard minus port over the beam (zero for a zero length or beam).
+		/// </summary>
+		public void SampleHull(double north, double east, double heading, double length, double beam, double time, out WaveExcitation excitation)
+		{
+			excitation = default;
+			var packTime = time + EpochOffset;
+			if (IsCalm || !Finite(north) || !Finite(east) || !Finite(heading) || !Finite(length) || !Finite(beam) || !Finite(packTime))
+			{
+				return;
+			}
+
+			var halfLength = length > 0 ? 0.5 * length : 0.0;
+			var halfBeam = beam > 0 ? 0.5 * beam : 0.0;
+			var cos = Math.Cos(heading);
+			var sin = Math.Sin(heading);
+			var bowNorth = north + halfLength * cos;
+			var bowEast = east + halfLength * sin;
+			var sternNorth = north - halfLength * cos;
+			var sternEast = east - halfLength * sin;
+			var starboardNorth = north - halfBeam * sin;
+			var starboardEast = east + halfBeam * cos;
+			var portNorth = north + halfBeam * sin;
+			var portEast = east - halfBeam * cos;
+			var reach = Math.Max(halfLength, halfBeam);
+
+			Prepare(packTime);
+			double centre = 0.0, bow = 0.0, stern = 0.0, starboard = 0.0, port = 0.0;
+			for (var v = 0; v < _knots.Length; v++)
+			{
+				if (_knots[v] == 0 || (_cull && Outside(v, north, east, reach)) || !Polyline(v, packTime, out var points))
+				{
+					continue;
+				}
+
+				centre += At(v, points, north, east);
+				bow += At(v, points, bowNorth, bowEast);
+				stern += At(v, points, sternNorth, sternEast);
+				starboard += At(v, points, starboardNorth, starboardEast);
+				port += At(v, points, portNorth, portEast);
+			}
+
+			excitation = new WaveExcitation((centre + bow + stern + starboard + port) / 5.0,
+				halfLength > 0 ? (bow - stern) / (2.0 * halfLength) : 0.0,
+				halfBeam > 0 ? (starboard - port) / (2.0 * halfBeam) : 0.0);
+		}
+
+		/// <summary>
+		/// Writes the vessel's track at simulation time <paramref name="time"/>, as the field uses it, into
+		/// <paramref name="destination"/> (at least <see cref="TrackPoints"/> long): the present position, then the knots newest
+		/// first. Returns the number of points: 0 when the vessel makes no wake or is absent now, fewer than
+		/// <see cref="TrackPoints"/> when its track starts within the last minute. Uses no cache: for drawing, alongside physics.
+		/// </summary>
+		public int Track(int vessel, double time, Span<WakePoint> destination)
+		{
+			if (destination.Length < TrackPoints)
+			{
+				throw new ArgumentException("A track needs " + TrackPoints + " points.", nameof(destination));
+			}
+
+			var packTime = time + EpochOffset;
+			if (!MakesWake(vessel) || !Finite(packTime) || !_replay.TrySample(vessel, packTime, out var head))
+			{
+				return 0;
+			}
+
+			var window = KnotTime(packTime);
+			destination[0] = new WakePoint(head.North, head.East, 0.0, head.SpeedOverGround, 0.0);
+			var count = 1;
+			var chord = 0.0;
+			var arc = 0.0;
+			double lastNorth = 0.0, lastEast = 0.0;
+			for (var j = 0; j < KnotCount; j++)
+			{
+				var knotTime = window - j * KnotSeconds;
+				if (!_replay.TrySample(vessel, knotTime, out var knot))
+				{
+					break;
+				}
+
+				if (j == 0)
+				{
+					chord = Distance(head.North, head.East, knot.North, knot.East);
+				}
+				else
+				{
+					arc += Distance(lastNorth, lastEast, knot.North, knot.East);
+				}
+
+				lastNorth = knot.North;
+				lastEast = knot.East;
+				destination[count++] = new WakePoint(knot.North, knot.East, packTime - knotTime, knot.SpeedOverGround, chord + arc);
+			}
+
+			return count;
+		}
+
+		/// <summary>
+		/// Fills the knot window holding <paramref name="packTime"/>, when it is not the cached one. When the window moves on by
+		/// one knot, as it does at every 4 s of a run, the knots shift by one and only the newest is sampled; the chord sums are
+		/// redone in the same order as a full fill, so both ways give the same bits.
+		/// </summary>
+		private void Prepare(double packTime)
+		{
+			var window = KnotTime(packTime);
+			if (window == _window)
+			{
+				return;
+			}
+
+			var shift = window == _window + KnotSeconds;
+			_window = window;
+			for (var v = 0; v < _knots.Length; v++)
+			{
+				if (!_wakes[v])
+				{
+					continue;
+				}
+
+				var first = v * KnotCount;
+				var n = 0;
+				if (shift)
+				{
+					if (_replay.TrySample(v, window, out var knot))
+					{
+						var kept = Math.Min(_knots[v], KnotCount - 1);
+						if (kept > 0)
+						{
+							Array.Copy(_knotNorth, first, _knotNorth, first + 1, kept);
+							Array.Copy(_knotEast, first, _knotEast, first + 1, kept);
+							Array.Copy(_knotSpeed, first, _knotSpeed, first + 1, kept);
+							Array.Copy(_knotStep, first, _knotStep, first + 1, kept);
+							_knotStep[first + 1] = Distance(knot.North, knot.East, _knotNorth[first + 1], _knotEast[first + 1]);
+						}
+
+						_knotNorth[first] = knot.North;
+						_knotEast[first] = knot.East;
+						_knotSpeed[first] = knot.SpeedOverGround;
+						_knotStep[first] = 0.0;
+						n = kept + 1;
+					}
+				}
+				else
+				{
+					for (var j = 0; j < KnotCount; j++)
+					{
+						if (!_replay.TrySample(v, window - j * KnotSeconds, out var knot))
+						{
+							break;
+						}
+
+						var i = first + j;
+						_knotStep[i] = j > 0 ? Distance(_knotNorth[i - 1], _knotEast[i - 1], knot.North, knot.East) : 0.0;
+						_knotNorth[i] = knot.North;
+						_knotEast[i] = knot.East;
+						_knotSpeed[i] = knot.SpeedOverGround;
+						n++;
+					}
+				}
+
+				_knots[v] = n;
+				if (n > 0)
+				{
+					Bound(v, first, n);
+				}
+			}
+		}
+
+		/// <summary>
+		/// The chord sums from the newest knot, and the box outside which vessel <paramref name="v"/>'s wake is zero for the whole
+		/// window: now is within one window of the newest knot, so the vessel is within speed × window of it, and the track's
+		/// length astern (which bounds the wedge's width) within that plus the knots' own chords.
+		/// </summary>
+		private void Bound(int v, int first, int n)
+		{
+			var arc = 0.0;
+			double minNorth = double.PositiveInfinity, maxNorth = double.NegativeInfinity;
+			double minEast = double.PositiveInfinity, maxEast = double.NegativeInfinity;
+			for (var i = first; i < first + n; i++)
+			{
+				arc += _knotStep[i];
+				_knotAlong[i] = arc;
+				minNorth = Math.Min(minNorth, _knotNorth[i]);
+				maxNorth = Math.Max(maxNorth, _knotNorth[i]);
+				minEast = Math.Min(minEast, _knotEast[i]);
+				maxEast = Math.Max(maxEast, _knotEast[i]);
+			}
+
+			var reach = _speedBound[v] * KnotSeconds;
+			var margin = reach + (reach + arc) * KelvinWake.TanOuter + ReachSlack;
+			_minNorth[v] = minNorth - margin;
+			_maxNorth[v] = maxNorth + margin;
+			_minEast[v] = minEast - margin;
+			_maxEast[v] = maxEast + margin;
+		}
+
+		private bool Outside(int v, double north, double east, double reach) =>
+			north < _minNorth[v] - reach || north > _maxNorth[v] + reach || east < _minEast[v] - reach || east > _maxEast[v] + reach;
+
+		/// <summary>Builds vessel <paramref name="v"/>'s polyline at <paramref name="packTime"/>; false when it has no segment.</summary>
+		private bool Polyline(int v, double packTime, out int points)
+		{
+			points = 0;
+			if (!_replay.TrySample(v, packTime, out var head))
+			{
+				return false;
+			}
+
+			var first = v * KnotCount;
+			_north[0] = head.North;
+			_east[0] = head.East;
+			_age[0] = 0.0;
+			_speed[0] = head.SpeedOverGround;
+			_along[0] = 0.0;
+			var chord = Distance(head.North, head.East, _knotNorth[first], _knotEast[first]);
+			var n = _knots[v];
+			for (var j = 0; j < n; j++)
+			{
+				var i = first + j;
+				_north[j + 1] = _knotNorth[i];
+				_east[j + 1] = _knotEast[i];
+				_age[j + 1] = packTime - (_window - j * KnotSeconds);
+				_speed[j + 1] = _knotSpeed[i];
+				_along[j + 1] = chord + _knotAlong[i];
+			}
+
+			points = n + 1;
+			return true;
+		}
+
+		/// <summary>Vessel <paramref name="v"/>'s wake at a point, from the nearest segment of the polyline in hand.</summary>
+		private double At(int v, int points, double north, double east)
+		{
+			var best = double.PositiveInfinity;
+			var segment = 0;
+			var along = 0.0;
+			for (var j = 0; j + 1 < points; j++)
+			{
+				var dn = _north[j + 1] - _north[j];
+				var de = _east[j + 1] - _east[j];
+				var rn = north - _north[j];
+				var re = east - _east[j];
+				var length2 = dn * dn + de * de;
+				var s = length2 > 0 ? (rn * dn + re * de) / length2 : 0.0;
+				s = s < 0.0 ? 0.0 : s > 1.0 ? 1.0 : s;
+				var qn = rn - s * dn;
+				var qe = re - s * de;
+				var d2 = qn * qn + qe * qe;
+				if (d2 < best)
+				{
+					best = d2;
+					segment = j;
+					along = s;
+				}
+			}
+
+			var k = segment;
+			var age = _age[k] + along * (_age[k + 1] - _age[k]);
+			if (!(age < AgeLimit))
+			{
+				return 0.0;
+			}
+
+			return KelvinWake.Elevation(_along[k] + along * (_along[k + 1] - _along[k]), Math.Sqrt(best), age,
+				_speed[k] + along * (_speed[k + 1] - _speed[k]), _length[v], _size[v]);
+		}
+
+		/// <summary>
+		/// A bound on the vessel's speed over the ground anywhere in the replay, m/s: per interval the most of both ends' AIS
+		/// speeds, the chord's speed and the middle control leg of the Hermite curve's derivative (whose Bézier hull holds it).
+		/// </summary>
+		private static double SpeedBound(TrafficReports r, TrafficVessel vessel)
+		{
+			var bound = 0.0;
+			var end = vessel.FirstReport + vessel.Reports;
+			for (var i = vessel.FirstReport; i < end; i++)
+			{
+				var valid0 = Velocity(r, i, out var vn0, out var ve0);
+				bound = Math.Max(bound, Math.Sqrt(vn0 * vn0 + ve0 * ve0));
+				if (i + 1 >= end || r.SegmentIndex[i + 1] != r.SegmentIndex[i])
+				{
+					continue;
+				}
+
+				var dt = r.T[i + 1] - r.T[i];
+				if (!(dt > 0))
+				{
+					continue;
+				}
+
+				var cn = (r.N[i + 1] - r.N[i]) / dt;
+				var ce = (r.E[i + 1] - r.E[i]) / dt;
+				bound = Math.Max(bound, Math.Sqrt(cn * cn + ce * ce));
+				if (valid0 & Velocity(r, i + 1, out var vn1, out var ve1))
+				{
+					var mn = 3.0 * cn - vn0 - vn1;
+					var me = 3.0 * ce - ve0 - ve1;
+					bound = Math.Max(bound, Math.Sqrt(mn * mn + me * me));
+				}
+			}
+
+			return bound * SpeedMargin + SpeedSlack;
+		}
+
+		private static bool Velocity(TrafficReports r, int i, out double north, out double east)
+		{
+			double sog = r.Sog[i];
+			double cog = r.Cog[i];
+			if (double.IsNaN(sog) || double.IsNaN(cog))
+			{
+				north = 0.0;
+				east = 0.0;
+				return false;
+			}
+
+			north = sog * Math.Cos(cog);
+			east = sog * Math.Sin(cog);
+			return true;
+		}
+
+		private static double Distance(double n0, double e0, double n1, double e1)
+		{
+			var dn = n1 - n0;
+			var de = e1 - e0;
+			return Math.Sqrt(dn * dn + de * de);
+		}
+
+		private static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
+	}
+}
