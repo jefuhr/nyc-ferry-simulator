@@ -428,9 +428,20 @@ forces, current, depth, grounding or contact. Calm surfaces take the original re
 without adding even zero excitations. `SeaEnvironment` is unwrapped for ordinary environment
 sampling, preserving the uniform-current fast path.
 
-`WindSea` estimates six short and six long deep-water cosine components per 600 s epoch,
-using a 30-minute vector mean at fixed wind knots, fetch-limited height, a depth cap and a
-smooth transition to the next epoch. A separate 8 s swell term arrives from the south-east,
+`WindSea` (`wind-swell/2`, or `wind-swell-wake/2` with traffic wakes) estimates 12 deep-water
+cosine components per 600 s epoch, using a 30-minute vector wind mean at fixed knots. SMB/CERC
+fetch-limited height and peak period use the local upwind fetch and a depth cap reserves
+variance for swell. The period estimate is `Tp = 7.54 U/g tanh(0.077 (g F/U²)^0.25)`, with
+`Lp = g Tp²/(2π)`. A shared logarithmic wavelength grid derived from the epoch wind and a
+10 km reference fetch spans 0.16–2 times the reference peak, floored at 3 m. At each lattice
+node a PM-shaped spectral envelope with an estimated triangular JONSWAP-like peak boost
+weights component variance around the local peak. The amplitudes are normalized to local Hs
+and capped at individual breaking steepness H/L = 1/7; the smooth epoch crossfade is normalized
+in component variance. This permits the renderer to interpolate amplitudes without varying
+wave vectors or phases across space, at the cost of approximate discretization of local peaks
+and no waves below the mesh resolution. Harbor wind is spatially uniform; a custom spatial
+wind provider is sampled at the fixed world origin to preserve the shared wave vectors.
+A separate 8 s swell term arrives from the south-east,
 scaled by ocean exposure. All coefficients are estimates, not measured sea states. Amplitude
 is interpolated between lattice nodes and held locally constant for the analytic waterplane
 average; variations of exposure or wind across the hull itself are not integrated. The

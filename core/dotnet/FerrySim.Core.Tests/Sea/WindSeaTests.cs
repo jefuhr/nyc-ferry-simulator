@@ -1,5 +1,6 @@
 using System;
 using FerrySim.Core.Contracts;
+using FerrySim.Core.Dynamics;
 using FerrySim.Core.Env;
 using FerrySim.Core.Tests.Env;
 using FerrySim.Core.Sea;
@@ -56,10 +57,14 @@ namespace FerrySim.Core.Tests.Sea
 			Bits(expected, b.Elevation(101, 202, 601.23));
 		}
 
-		[Test]
-		public void EpochBoundary_IsContinuousDespiteWindShift()
+		[TestCase(false)]
+		[TestCase(true)]
+		public void EpochBoundary_IsContinuousDespiteWindShift(bool speedOnly)
 		{
-			var sea = new WindSea(new ShiftingWind(), Field());
+			var sea = new WindSea(speedOnly ? (IEnvironment)new SpeedShiftWind() : new ShiftingWind(), Field());
+			var components = new WaveComponent[WindSea.ComponentCount];
+			sea.SampleComponents(0, 0, -300, components);
+			Assert.That(Wavelength(components[5]), Is.Not.EqualTo(Wavelength(components[17])), "the crossfade must actually change wavelength");
 			foreach (var boundary in new[] { 0.0, 600.0, 1200.0 })
 			{
 				var before = sea.Elevation(101, 202, boundary - 0.01);
@@ -87,7 +92,101 @@ namespace FerrySim.Core.Tests.Sea
 			Assert.That(Sea(0, 0, 1).IsCalm, Is.False);
 			var components = new WaveComponent[WindSea.ComponentCount];
 			Sea(10, 500).SampleComponents(0, 0, 0, components);
-			for (var i = 6; i < 12; i++) Assert.That(components[i].Amplitude, Is.Zero);
+			Assert.That(PeakWavelength(components), Is.LessThan(8), "sheltered water concentrates energy in chop");
+		}
+
+
+		[TestCase(5, 2000)]
+		[TestCase(5, 10000)]
+		[TestCase(5, 40000)]
+		[TestCase(8, 2000)]
+		[TestCase(8, 10000)]
+		[TestCase(8, 40000)]
+		[TestCase(12, 2000)]
+		[TestCase(12, 10000)]
+		[TestCase(12, 40000)]
+		[TestCase(16, 2000)]
+		[TestCase(16, 10000)]
+		[TestCase(16, 40000)]
+		[TestCase(12, 15000)]
+		public void Spectrum_PeakVarianceAndBreaking(double speed, double fetch)
+		{
+			Assert.That(WindSea.ComponentCount, Is.EqualTo(25));
+			const double gravity = PhysicalConstants.Gravity;
+			var x = gravity * fetch / (speed * speed);
+			var period = 7.54 * speed / gravity * Math.Tanh(0.077 * Math.Pow(x, 0.25));
+			var theoreticalPeak = gravity * period * period / (2 * Math.PI);
+			var expectedHeight = 0.283 * speed * speed / gravity * Math.Tanh(0.0125 * Math.Pow(x, 0.42));
+			var sea = Sea(speed, fetch);
+			var components = new WaveComponent[WindSea.ComponentCount];
+			sea.SampleComponents(0, 0, 0, components);
+			var peak = PeakWavelength(components);
+			var height = Height(sea);
+			Assert.That(height, Is.EqualTo(expectedHeight).Within(1e-12));
+			Assert.That(peak / Math.Max(3, theoreticalPeak), Is.InRange(0.75, 1.25));
+			var maxSteepness = 0.0;
+			var variance = 0.0;
+			var nearPeak = 0.0;
+			var longTail = 0.0;
+			for (var i = 0; i < 12; i++)
+			{
+				var c = components[i];
+				var wavelength = Wavelength(c);
+				Assert.That(wavelength, Is.GreaterThanOrEqualTo(3 - 1e-12));
+				if (i > 0) Assert.That(wavelength, Is.GreaterThanOrEqualTo(Wavelength(components[i - 1]) - 1e-12));
+				maxSteepness = Math.Max(maxSteepness, 2 * c.Amplitude / wavelength);
+				var energy = c.Amplitude * c.Amplitude;
+				variance += energy;
+				if (wavelength >= 0.65 * theoreticalPeak && wavelength <= 1.35 * theoreticalPeak) nearPeak += energy;
+				if (wavelength > 1.5 * theoreticalPeak) longTail += energy;
+			}
+			Assert.That(maxSteepness, Is.LessThanOrEqualTo(1.0 / 7 + 1e-12));
+			Assert.That(nearPeak / variance, Is.GreaterThan(0.5));
+			Assert.That(longTail / variance, Is.LessThan(0.2));
+			TestContext.Out.WriteLine($"U={speed:F0} F={fetch / 1000:F0} Hs={height:F3} Tp={period:F3} Lp={theoreticalPeak:F3} Hs/Lp={height / theoreticalPeak:F4} sampled peak={peak:F3} Hs/sample peak={height / peak:F4} max component H/L={maxSteepness:F4}");
+			sea.SampleComponents(0, 0, 300, components);
+			var midVariance = 0.0;
+			foreach (var c in components)
+			{
+				midVariance += c.Amplitude * c.Amplitude / 2;
+				if (c.Amplitude != 0) Assert.That(2 * c.Amplitude / Wavelength(c), Is.LessThanOrEqualTo(1.0 / 7 + 1e-12));
+			}
+			Assert.That(4 * Math.Sqrt(midVariance), Is.EqualTo(expectedHeight).Within(1e-12),
+				"epoch crossfade preserves component variance for steady wind");
+		}
+
+		[Test]
+		public void Spectrum_WaveVectorsAreSharedAndAmplitudesBilinearDespiteFetchVariation()
+		{
+			var fetch = new double[64];
+			for (var i = 0; i < 64; i++) fetch[i] = i < 32 ? 2000 : 40000;
+			var sea = new WindSea(new SpatialWind(), SeaField.FromArrays(0, 0, 250, 2, 2,
+				fetch, new double[4], new[] { 50.0, 50, 50, 50 }));
+			var a = new WaveComponent[WindSea.ComponentCount];
+			var b = new WaveComponent[WindSea.ComponentCount];
+			var mid = new WaveComponent[WindSea.ComponentCount];
+			sea.SampleComponents(0, 0, 200, a);
+			sea.SampleComponents(250, 0, 200, b);
+			sea.SampleComponents(125, 125, 200, mid);
+			Assert.That(PeakWavelength(b), Is.GreaterThan(PeakWavelength(a) * 2));
+			for (var i = 0; i < 24; i++)
+			{
+				Bits(a[i].WaveNorth, b[i].WaveNorth);
+				Bits(a[i].WaveEast, b[i].WaveEast);
+				Bits(a[i].Phase, b[i].Phase);
+				Assert.That(mid[i].Amplitude, Is.EqualTo((a[i].Amplitude + b[i].Amplitude) / 2).Within(1e-14));
+			}
+		}
+
+		private static double Wavelength(WaveComponent component) =>
+			2 * Math.PI / Math.Sqrt(component.WaveNorth * component.WaveNorth + component.WaveEast * component.WaveEast);
+
+		private static double PeakWavelength(WaveComponent[] components)
+		{
+			var peak = 0;
+			for (var i = 1; i < 12; i++)
+				if (components[i].Amplitude > components[peak].Amplitude) peak = i;
+			return Wavelength(components[peak]);
 		}
 
 		[Test]
@@ -187,6 +286,22 @@ namespace FerrySim.Core.Tests.Sea
 
 		private static void Bits(double actual, double expected) =>
 			Assert.That(BitConverter.DoubleToInt64Bits(actual), Is.EqualTo(BitConverter.DoubleToInt64Bits(expected)));
+
+		private sealed class SpatialWind : IEnvironment
+		{
+			public HorizontalVector SampleCurrent(double north, double east, double time) => HorizontalVector.Zero;
+			public double SampleDepth(double north, double east, double time) => 50;
+			public HorizontalVector SampleWind(double north, double east, double time) =>
+				new HorizontalVector(12 + 0.01 * north, 0.01 * east);
+		}
+
+		private sealed class SpeedShiftWind : IEnvironment
+		{
+			public HorizontalVector SampleCurrent(double north, double east, double time) => HorizontalVector.Zero;
+			public double SampleDepth(double north, double east, double time) => 50;
+			public HorizontalVector SampleWind(double north, double east, double time) =>
+				new HorizontalVector(time < -900 ? 5 : 16, 0);
+		}
 
 		private sealed class ShiftingWind : IEnvironment
 		{
