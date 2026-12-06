@@ -21,6 +21,8 @@ namespace FerrySim.HarborWater
 		private double[] _levels;
 		private Vector3[] _vertices;
 		private Mesh _mesh;
+		private bool[] _covered;
+		private MaterialPropertyBlock _block;
 		private int _firstNorth, _firstEast, _rows, _columns;
 
 		/// <summary>Double-precision anchor and basis used to bake the patch.</summary>
@@ -31,6 +33,29 @@ namespace FerrySim.HarborWater
 
 		/// <summary>Number of unique corner nodes in this patch.</summary>
 		public int NodeCount => _nodes?.Length ?? 0;
+
+		/// <summary>
+		/// How this patch's object space maps to world north/east, fitted over its baked nodes. The shader reads ripples
+		/// (and, in the sea clipmap, waves) in these shared world coordinates, so adjacent patches line up.
+		/// </summary>
+		public WaterRendererFrame RendererFrame { get; private set; }
+
+		/// <summary>First common-lattice row (north index) and column (east index), and the patch size in cells.</summary>
+		public int FirstNorth => _firstNorth;
+
+		public int FirstEast => _firstEast;
+
+		public int Rows => _rows;
+
+		public int Columns => _columns;
+
+		/// <summary>Whether this patch draws the 100 m common-lattice cell with the given north and east indices.</summary>
+		public bool CoversCell(int northIndex, int eastIndex)
+		{
+			var row = northIndex - _firstNorth;
+			var column = eastIndex - _firstEast;
+			return _covered != null && row >= 0 && row < _rows && column >= 0 && column < _columns && _covered[row * _columns + column];
+		}
 
 		/// <summary>Builds a patch using integer common-lattice coordinates, or rebinds its baked mesh when the datum and gauge layout match by value.</summary>
 		public void Configure(HarborWaterService service, int firstNorth, int firstEast, int rows, int columns, Material material, VesselSimulationRunner runner = null)
@@ -50,6 +75,7 @@ namespace FerrySim.HarborWater
 				_service = service;
 				_runner = runner;
 				GetComponent<MeshRenderer>().sharedMaterial = material;
+				ApplyRendererFrame();
 				UpdateWater(0);
 				return;
 			}
@@ -71,6 +97,7 @@ namespace FerrySim.HarborWater
 			var positions = new List<(double North, double East)>();
 			var indices = new Dictionary<(int Row, int Column), int>();
 			var triangles = new List<int>();
+			var covered = new bool[rows * columns];
 			int Node(int row, int column)
 			{
 				if (!indices.TryGetValue((row, column), out var index))
@@ -92,6 +119,7 @@ namespace FerrySim.HarborWater
 						continue;
 					}
 
+					covered[row * columns + column] = true;
 					var a = Node(row, column);
 					var b = Node(row, column + 1);
 					var c = Node(row + 1, column);
@@ -117,6 +145,11 @@ namespace FerrySim.HarborWater
 				normals[i] = new Vector3((float)up.x, (float)up.y, (float)up.z);
 			}
 
+			_covered = covered;
+			RendererFrame = positions.Count >= 3
+				? WaterRendererFrame.Fit(positions.Count, i => _nodes[i].BasePosition.x, i => _nodes[i].BasePosition.z, i => positions[i].East, i => positions[i].North)
+				: new WaterRendererFrame(east + columns * Spacing * .5, north + rows * Spacing * .5, 1, 0, 0, 1);
+
 			if (_mesh != null)
 			{
 				ReleaseMesh();
@@ -133,6 +166,13 @@ namespace FerrySim.HarborWater
 			_mesh.bounds = new Bounds(Vector3.zero, new Vector3((float)(columns * Spacing + 10), 200, (float)(rows * Spacing + 10)));
 			GetComponent<MeshFilter>().sharedMesh = _mesh;
 			GetComponent<MeshRenderer>().sharedMaterial = material;
+			ApplyRendererFrame();
+		}
+
+		private void ApplyRendererFrame()
+		{
+			_block ??= new MaterialPropertyBlock();
+			RendererFrame.Apply(GetComponent<MeshRenderer>(), _block, clipUnderSea: true, clipmap: false);
 		}
 
 		private bool SameLayout(HarborWaterService service)
@@ -181,6 +221,7 @@ namespace FerrySim.HarborWater
 			if (_runner != null && _runner.IsInitialized)
 			{
 				UpdateWater(_runner.RenderTime);
+				WaterRendererFrame.SetSimulationTime(_runner.RenderTime);
 			}
 		}
 

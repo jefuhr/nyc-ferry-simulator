@@ -15,6 +15,8 @@
 
 The patch has a `CesiumGlobeAnchor` under a `CesiumGeoreference`, retaining its double ECEF anchor through origin shifts. `LateUpdate` uses the runner's interpolated `RenderTime`; callers can invoke `UpdateWater` explicitly instead. Mesh positions are updated with the existing vertex array and `Mesh.SetVertices`. Normals and a conservative static vertical bound are baked once. The component owns and disposes its mesh; its material is caller-owned. It creates no collider.
 
+Each patch fits how its object x/z map to world north/east over its baked nodes (`RendererFrame`, a `WaterRendererFrame`; the fit residual is under a few millimetres for a 4 km patch) and passes it to `FerrySim/Water` with a property block, so ripples and waves use shared world coordinates and continue across patch edges. Patches also tell the shader they are far-field water: inside the sea clipmap's square (`World/Sea`) they skip their fragments and the clipmap draws instead. `CoversCell` reports which 100 m common-lattice cells a patch draws; the clipmap draws exactly those. `LateUpdate` also sets the `_FerrySimTime` global from the runner's render time, so the ripples stop when the simulation is paused. `HarborWaterService.GaugeWeights` gives any point the same normalized gauge weights `BakeNode` bakes, without needing datum coverage.
+
 The uniform lattice is the initial accepted topology. Refinement near landings is only necessary if the sampled 2 cm error check fails; the explicit real-export test measures the uniform lattice before making that decision.
 
 ## Verification

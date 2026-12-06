@@ -5,8 +5,16 @@
 // renderer must copy depth after opaques (FerrySim_URP_Renderer: Copy Depth Mode = After Opaques).
 // Without it every pixel gets the deep colour, which is the safe failure.
 //
-// Ripple coordinates come from object space: the water mesh lives in the world frame, so object x/z
-// are metres east/north and do not move when Cesium shifts the origin.
+// Ripples and waves use shared world east/north coordinates: each renderer passes how its object space maps to
+// them (_WaterOriginHi/_WaterOriginLo/_WaterAxes, WaterRendererFrame), so harbor patches and the sea clipmap line up
+// at their edges. The defaults (origin 0, identity axes) keep the slice water's object x/z, which are already metres
+// east/north of the world frame.
+//
+// Roles (_WaterFlags): x = 1 animates with the simulation's render time (_FerrySimTime, stops when paused) instead of
+// engine time; y = 1 is a far-field harbor patch, which skips its fragments inside the sea clipmap's square; z = 1 is
+// the sea clipmap (SeaClipmap), which is lifted to the still water and displaced by the sea components, shaded with
+// their analytic normals and foam, and drawn only in the 100 m cells the patches draw. The sea globals and maths are in
+// Sea/FerrySimSea.hlsl. With no sea (component count 0) nothing here changes the look of the water.
 Shader "FerrySim/Water"
 {
 	Properties
@@ -23,6 +31,15 @@ Shader "FerrySim/Water"
 		_FresnelF0 ("Reflectance at Normal Incidence", Range(0, 0.2)) = 0.02
 		_SunGlintPower ("Sun Glint Exponent", Float) = 600
 		_SunGlintStrength ("Sun Glint Strength", Float) = 3
+		_FoamColor ("Foam Colour", Color) = (0.90, 0.93, 0.94, 1)
+		_FoamCrestStart ("Foam Starts At Crest Steepness (sum of A k)", Float) = 0.22
+		_FoamCrestEnd ("Foam Full At Crest Steepness", Float) = 0.4
+		_ShoreFoamThickness ("Shore Foam Water Thickness (m)", Float) = 0.8
+		_ShoreFoamAmplitude ("Shore Foam Full At Wave Amplitude (m)", Float) = 0.6
+		[HideInInspector] _WaterOriginHi ("World Origin East/North (64 m multiple)", Vector) = (0, 0, 0, 0)
+		[HideInInspector] _WaterOriginLo ("World Origin East/North (remainder)", Vector) = (0, 0, 0, 0)
+		[HideInInspector] _WaterAxes ("Object x/z to World East/North", Vector) = (1, 0, 0, 1)
+		[HideInInspector] _WaterFlags ("Sim Time, Clip Under Sea, Clipmap", Vector) = (0, 0, 0, 0)
 	}
 
 	SubShader
@@ -55,6 +72,7 @@ Shader "FerrySim/Water"
 			#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 			#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 			#include "FerrySimSky.hlsl"
+			#include "Assets/FerrySim/World/Sea/FerrySimSea.hlsl"
 
 			CBUFFER_START(UnityPerMaterial)
 				half4 _ShallowColor;
@@ -69,6 +87,15 @@ Shader "FerrySim/Water"
 				half _FresnelF0;
 				half _SunGlintPower;
 				half _SunGlintStrength;
+				half4 _FoamColor;
+				float _FoamCrestStart;
+				float _FoamCrestEnd;
+				float _ShoreFoamThickness;
+				float _ShoreFoamAmplitude;
+				float4 _WaterOriginHi;
+				float4 _WaterOriginLo;
+				float4 _WaterAxes;
+				float4 _WaterFlags;
 			CBUFFER_END
 
 			// Globals: the generated ripple normal map (WaterNormalMap); the sky comes from FerrySimSky.hlsl.
@@ -85,22 +112,52 @@ Shader "FerrySim/Water"
 			{
 				float4 positionCS : SV_POSITION;
 				float3 positionWS : TEXCOORD0;
-				float3 positionOS : TEXCOORD1;
+				float4 coordinates : TEXCOORD1; // xy: world east/north (ripples), zw: east/north from the sea anchor
 				half3 normalWS : TEXCOORD2;
 				float4 screenPos : TEXCOORD3;
 				half fogFactor : TEXCOORD4;
+				float4 sea : TEXCOORD5; // xy: gradient d/dEast, d/dNorth; z: crest steepness; w: summed amplitude (mesh-drawn waves)
+				float fade : TEXCOORD6;
 			};
+
+			// World east/north offset of an object-space point from the renderer's origin.
+			float2 WaterAxesOffset(float2 local)
+			{
+				return float2(dot(_WaterAxes.xy, local), dot(_WaterAxes.zw, local));
+			}
 
 			Varyings Vert(Attributes input)
 			{
 				Varyings output;
-				VertexPositionInputs positions = GetVertexPositionInputs(input.positionOS.xyz);
+				float3 positionOS = input.positionOS.xyz;
+				float2 offset = WaterAxesOffset(positionOS.xz);
+				float2 world = _WaterOriginHi.xy + (_WaterOriginLo.xy + offset);
+				float2 rel = (_WaterOriginHi.xy - _FerrySimSeaAnchorHi.xy) + ((_WaterOriginLo.xy - _FerrySimSeaAnchorLo.xy) + offset);
+				float4 sea = float4(0.0, 0.0, 0.0, 0.0);
+				float fade = 0.0;
+				if (_WaterFlags.z > 0.5)
+				{
+					// The mesh carries the waves it can draw, with their slope and crests; the fragment adds the shorter ones.
+					float chebyshev = max(abs(positionOS.x), abs(positionOS.z));
+					float height;
+					float2 gradient;
+					float crest;
+					float energy;
+					SeaEvaluate(rel, chebyshev, SeaFilterSpacing(chebyshev), height, gradient, crest, energy);
+					fade = SeaFade(chebyshev);
+					positionOS.y += SeaStillHeight(rel) + height + SeaWake(rel).x * fade;
+					sea = float4(gradient, crest, energy);
+				}
+
+				VertexPositionInputs positions = GetVertexPositionInputs(positionOS);
 				output.positionCS = positions.positionCS;
 				output.positionWS = positions.positionWS;
-				output.positionOS = input.positionOS.xyz;
+				output.coordinates = float4(world, rel);
 				output.normalWS = TransformObjectToWorldNormal(input.normalOS);
 				output.screenPos = ComputeScreenPos(positions.positionCS);
 				output.fogFactor = ComputeFogFactor(positions.positionCS.z);
+				output.sea = sea;
+				output.fade = fade;
 				return output;
 			}
 
@@ -116,25 +173,58 @@ Shader "FerrySim/Water"
 
 			half4 Frag(Varyings input) : SV_Target
 			{
+				float2 rel = input.coordinates.zw;
+				float pixelFootprint = SeaPixelFootprint(rel);
+				if (_WaterFlags.y > 0.5 && SeaInsideClip(rel))
+				{
+					discard;
+				}
+
+				if (_WaterFlags.z > 0.5 && !SeaCovered(rel))
+				{
+					discard;
+				}
+
 				float3 toCamera = GetCameraPositionWS() - input.positionWS;
 				float viewDistance = length(toCamera);
 				half3 viewDir = (half3)(toCamera / max(viewDistance, 1e-4));
 
 				// Two ripple layers scrolling in different directions, whiteout-blended, faded with distance.
-				float2 eastNorth = input.positionOS.xz;
-				float time = _Time.y;
+				float2 eastNorth = input.coordinates.xy;
+				float time = _WaterFlags.x > 0.5 ? _FerrySimTime : _Time.y;
 				half3 rippleA = SampleRipple((eastNorth - _RippleVelocityA.xy * time) / _RippleTileA);
 				half3 rippleB = SampleRipple((eastNorth - _RippleVelocityB.xy * time) / _RippleTileB);
 				half3 ripple = half3(rippleA.xy + rippleB.xy, rippleA.z * rippleB.z);
 				ripple.xy *= _NormalStrength * saturate(1.0 - viewDistance / _RippleFadeDistance);
 				ripple = normalize(ripple);
 
-				// Tangent frame from the world frame's axes: x east, z north, y up.
+				// Waves' slope, crest steepness and summed amplitude: the mesh-drawn waves from the vertices, plus the shorter
+				// waves the mesh filtered, per pixel and filtered by the pixel's size on the water.
+				float2 waveGradient = input.sea.xy;
+				float crest = input.sea.z;
+				float energy = input.sea.w;
+				if (_WaterFlags.z > 0.5)
+				{
+					float chebyshev = SeaChebyshev(rel);
+					float2 shortGradient;
+					float shortCrest;
+					float shortEnergy;
+					SeaEvaluateShort(rel, chebyshev, SeaFilterSpacing(chebyshev), pixelFootprint, shortGradient, shortCrest, shortEnergy);
+					waveGradient += shortGradient;
+					crest += shortCrest;
+					energy += shortEnergy;
+				}
+
+				// Waves' slope added to the ripples' (zero with no sea, leaving the ripple normal as it was).
+				float3 tangentNormal = normalize(float3(ripple.xy / ripple.z - waveGradient, 1.0));
+
+				// Tangent frame along world east and north: object-space direction of +east from the inverse axes.
 				half3 up = normalize(input.normalWS);
-				half3 east = (half3)TransformObjectToWorldDir(float3(1.0, 0.0, 0.0));
+				float2 eastLocal = float2(_WaterAxes.w, -_WaterAxes.z) / (_WaterAxes.x * _WaterAxes.w - _WaterAxes.y * _WaterAxes.z);
+				half3 east = (half3)TransformObjectToWorldDir(float3(eastLocal.x, 0.0, eastLocal.y));
 				east = normalize(east - up * dot(east, up));
 				half3 north = cross(east, up);
-				half3 normal = normalize(east * ripple.x + north * ripple.y + up * ripple.z);
+				half3 normal = normalize(east * tangentNormal.x + north * tangentNormal.y + up * tangentNormal.z);
 
 				// Depth tint: water thickness along the view ray from the opaque depth behind the surface.
 				float2 screenUV = input.screenPos.xy / input.screenPos.w;
@@ -159,6 +249,19 @@ Shader "FerrySim/Water"
 
 				half3 color = lerp(lit, sky, fresnel) + glint;
 				half alpha = saturate(lerp(bodyAlpha, 1.0h, fresnel) + dot(glint, half3(0.3333h, 0.3333h, 0.3333h)));
+
+				// Foam: steep crests, the shoreline (thin water) when there are waves, and wakes. All zero with no sea.
+				if (_WaterFlags.z > 0.5)
+				{
+					float crestFoam = SeaSmoothStep(_FoamCrestStart, _FoamCrestEnd, crest);
+					float shoreFoam = (1.0 - saturate(thickness / max(_ShoreFoamThickness, 1e-3))) * saturate(energy / max(_ShoreFoamAmplitude, 1e-3));
+					float foam = saturate(max(crestFoam, shoreFoam) + SeaWake(rel).y * input.fade);
+					half pattern = 0.5h * (rippleA.x + rippleB.y);
+					foam *= saturate(0.65 + 2.5 * pattern);
+					half3 foamLit = _FoamColor.rgb * (SampleSH(up) + mainLight.color * saturate(dot(up, mainLight.direction)));
+					color = lerp(color, foamLit, (half)foam);
+					alpha = lerp(alpha, 1.0h, (half)foam);
+				}
 				color = MixFog(color, input.fogFactor);
 				return half4(color, alpha);
 			}
