@@ -205,6 +205,47 @@ namespace FerrySim.World.Sea.Tests
 			Assert.That(aheadChanged, Is.LessThan(0.002), "nothing ahead of the hull");
 		}
 
+		/// <summary>
+		/// The own ship's foam from 14 m up, 35 m off its quarter: the turbulent band and the cusp line just astern, where the wake
+		/// target's texel size shows. Saves artifacts/unity/wake-closeup-{resolution}.png and checks the band is in the shot.
+		/// </summary>
+		[UnityTest]
+		public IEnumerator CloseUp_FoamBandAndCuspLine()
+		{
+			// Only the own ship: the one traffic vessel is far out of range.
+			var traffic = new TrafficWakeField(new TrafficReplay(WakeTraffic.Pack(
+				WakeTraffic.Through(366000002, HullNorth + 5000, HullEast + 5000, 8, 0, Time, 40))), 0, -1);
+			_wakes.Configure(traffic, 26, 8, 1.5);
+			const double cameraNorth = HullNorth - 30, cameraEast = HullEast + 35;
+			_rig.CurrentMode = CameraRig.Mode.FreeFly;
+			_rig.FreeFly.SetPoseLookingAt(At(cameraNorth, cameraEast, 14), At(HullNorth - 45, HullEast, 0));
+			for (var i = 0; i < 4; i++)
+			{
+				yield return null;
+			}
+
+			for (var t = Time - 70; t <= Time + 1e-9; t += 0.25)
+			{
+				var north = HullNorth - Speed * (Time - t);
+				PlaceHull(north, HullEast);
+				_wakes.Render(t, true, north, HullEast, Speed, cameraNorth, cameraEast);
+			}
+
+			Assert.That(_wakes.Sources.Count, Is.EqualTo(1), "the own ship only");
+			yield return null;
+			var with = Capture();
+			Save(with, $"wake-closeup-{WakeRenderer.Resolution}.png");
+			SeaWakeHook.Clear();
+			yield return null;
+			var without = Capture();
+
+			// The band from 25 m to 70 m astern, 6 m either side of the track.
+			var band = Box(HullNorth - 70, HullNorth - 25, HullEast - 6, HullEast + 6);
+			var changed = Changed(with, without, band, out var brighter);
+			Debug.Log($"Wake close-up ({WakeRenderer.Resolution} texels, {WakeRenderer.Texel:F2} m each): band box {band} changed {changed:P1}, brighter {brighter:P1}");
+			Assert.That(brighter, Is.GreaterThan(0.2), "the foam band is in the shot");
+		}
+
 		/// <summary>Puts the hull's waterline origin on the water at (north, east), bow to the north.</summary>
 		private void PlaceHull(double north, double east)
 		{
