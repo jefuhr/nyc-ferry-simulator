@@ -26,6 +26,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _AbsorptionDistance: 5
+    - _FoamBreakup: 1
     - _FoamCrestEnd: 0.4
     - _FoamCrestStart: 0.22
     - _FresnelF0: 0.02

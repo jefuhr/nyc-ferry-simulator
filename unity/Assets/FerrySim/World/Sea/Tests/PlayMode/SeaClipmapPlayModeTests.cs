@@ -51,6 +51,7 @@ namespace FerrySim.World.Sea.Tests
 		public void TearDown()
 		{
 			UnityEngine.Object.Destroy(_root);
+			SeaWakeHook.Clear();
 			SeaShaderState.UploadOff();
 		}
 
@@ -210,6 +211,55 @@ namespace FerrySim.World.Sea.Tests
 
 			_clipmap.enabled = false;
 			Assert.That(Shader.GetGlobalVector(SeaShaderState.ClipId).y, Is.Zero, "disabling the clipmap unclips the patches");
+			yield return null;
+		}
+
+		[UnityTest]
+		public IEnumerator CalmSea_WithAWake_DrawsTheStillWaterAndTheWake()
+		{
+			// Calm air, a wake: the clipmap must carry the wake, with no waves and the patches clipped under it.
+			_clipmap.Source = new SyntheticSea(0) { Time = 7 };
+			SeaWakeHook.Set(Texture2D.blackTexture, CameraNorth - 200, CameraEast - 200, 400, 400);
+			_clipmap.UpdateSea(CameraNorth, CameraEast);
+			Assert.That(_clipmap.Drawing, Is.True, "a wake on calm water needs the clipmap");
+			Assert.That(_clipmap.GetComponent<MeshRenderer>().enabled, Is.True);
+			Assert.That(_clipmap.State.Params.x, Is.Zero, "no wave components in calm air");
+			Assert.That(Shader.GetGlobalVector(SeaShaderState.ClipId).y, Is.EqualTo(1f), "the patches are clipped under the clipmap");
+			Assert.That(Shader.GetGlobalVector(SeaWakeHook.RectId).z, Is.GreaterThan(0f), "the wake rectangle is uploaded");
+			Assert.That(Shader.GetGlobalFloat(WaterRendererFrame.TimeId), Is.EqualTo(7f), "the water runs on the source's simulation time");
+
+			// Still water only: every vertex sits on the datum plus tide at the source's time.
+			var vertices = _clipmap.Mesh.vertices;
+			var worst = 0.0;
+			for (var i = 0; i < vertices.Length; i += 211)
+			{
+				var v = vertices[i];
+				var rel = SeaSurfaceEvaluator.Relative(_clipmap.Frame.Axes, v.x, v.z);
+				Assert.That(SeaSurfaceEvaluator.Elevation(_clipmap.State, _clipmap.Frame.Axes, v.x, v.z, true), Is.Zero);
+				var local = new Vector3(v.x, v.y + SeaSurfaceEvaluator.StillHeight(_clipmap.State, rel), v.z);
+				_clipmap.Frame.ToWorld(v.x, v.z, out var east, out var north);
+				worst = Math.Max(worst, math.distance(Ecef(_clipmap.transform, local), WaterFrame.Ecef(north, east, _water.EllipsoidalHeight(north, east, 7))));
+			}
+
+			Assert.That(worst, Is.LessThan(0.02), "still water under the wake");
+
+			// The wake goes: calm again, the clipmap hides and the patches draw whole.
+			SeaWakeHook.Clear();
+			_clipmap.UpdateSea(CameraNorth, CameraEast);
+			Assert.That(_clipmap.Drawing, Is.False, "calm air and no wake draw no clipmap");
+			Assert.That(Shader.GetGlobalVector(SeaShaderState.ClipId).y, Is.Zero);
+			yield return null;
+		}
+
+		[UnityTest]
+		public IEnumerator WakeWithoutASource_KeepsTheClipmapOff()
+		{
+			// With no source there is no simulation clock for the tide, so the clipmap cannot match the patches: it stays off.
+			_clipmap.Source = null;
+			SeaWakeHook.Set(Texture2D.blackTexture, CameraNorth - 200, CameraEast - 200, 400, 400);
+			_clipmap.UpdateSea(CameraNorth, CameraEast);
+			Assert.That(_clipmap.Drawing, Is.False);
+			Assert.That(Shader.GetGlobalVector(SeaShaderState.ClipId).y, Is.Zero);
 			yield return null;
 		}
 
