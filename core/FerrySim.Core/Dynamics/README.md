@@ -418,6 +418,26 @@ Damped oscillators at the natural periods, driven toward quasi-static targets. T
 - **Pitch**: θ_eq = running trim(Fn) + u̇(h_G + shaft depth)/(g GM_L), so the bow lifts when accelerating.
 - **Heave**: running sinkage(Fn).
 
+### Sea excitation (ADR 0006)
+
+An environment may also supply an `ISeaSurface`. Its rectangular waterplane mean elevation
+is subtracted from the running sinkage target (down is positive); the mean forward slope is
+added to pitch and the mean starboard slope is subtracted from roll. The existing oscillators
+respond at the vessel natural periods. Neither these states nor the sea itself affect planar
+forces, current, depth, grounding or contact. Calm surfaces take the original response path
+without adding even zero excitations. `SeaEnvironment` is unwrapped for ordinary environment
+sampling, preserving the uniform-current fast path.
+
+`WindSea` estimates six short and six long deep-water cosine components per 600 s epoch,
+using a 30-minute vector mean at fixed wind knots, fetch-limited height, a depth cap and a
+smooth transition to the next epoch. A separate 8 s swell term arrives from the south-east,
+scaled by ocean exposure. All coefficients are estimates, not measured sea states. Amplitude
+is interpolated between lattice nodes and held locally constant for the analytic waterplane
+average; variations of exposure or wind across the hull itself are not integrated. The
+ship uses the mean slopes, not the point slope, so short chop is strongly filtered.
+The sea is zero outside the exposure lattice; it is not included in still-water depth.
+
+
 ## Telemetry
 
 | Field | Source |
@@ -556,7 +576,7 @@ The IMO limits are widened where small fast craft differ: at 25 kn the 5 s hard-
   - The bed is sampled at the reference point only: a shoal under the bow or the stern alone does not ground the boat, and the keel is taken as flat at `maxDraft` over its whole length.
   - The bed's slope does not push the boat back down it, the bed does not heave, heel or trim it (beyond the pitch from deceleration), and the soil does not give: the bed is rigid with one friction coefficient.
   - Held hard aground under power, the boat creeps at up to about 1 cm/s, the price of the regularised friction at a 1 ms substep.
-- **Out of scope.** No waves, vessel wakes, other vessels, bank or channel effects.
+- **Out of scope.** Waves and wakes do not exert planar forces; other vessels, bank or channel effects are not modelled here.
 - **Cavitation.** No cavitation or ventilation: the open-water curves hold at any blade loading, so thrust breakdown at high loading (full power at low speed, crash stops) is not represented.
 - **Current.**
   - It is sampled along the centreline only: a current that differs across the beam (between the demihulls) has no effect of its own.
