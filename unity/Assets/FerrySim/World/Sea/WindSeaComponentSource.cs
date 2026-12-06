@@ -13,6 +13,7 @@ namespace FerrySim.World.Sea
 	{
 		private const double Gravity = 9.80665;
 		private readonly WindSea _sea;
+		private readonly FerrySim.Core.Contracts.IEnvironment _environment;
 		private readonly Func<double> _time;
 		private readonly double _latticeNorth;
 		private readonly double _latticeEast;
@@ -30,7 +31,17 @@ namespace FerrySim.World.Sea
 		/// sea field's node lattice (any node and its spacing). <paramref name="time"/> returns the simulation render time.
 		/// </summary>
 		public WindSeaComponentSource(WindSea sea, double latticeNorth, double latticeEast, double latticeSpacing, Func<double> time)
+			: this(sea, null, latticeNorth, latticeEast, latticeSpacing, time)
 		{
+		}
+
+		/// <summary>
+		/// As above, with the environment the sea was built from: its wind at the anchor is passed on for shading. Without
+		/// one (null), the wind is read back off the spectrum's wavelengths and directions.
+		/// </summary>
+		public WindSeaComponentSource(WindSea sea, FerrySim.Core.Contracts.IEnvironment environment, double latticeNorth, double latticeEast, double latticeSpacing, Func<double> time)
+		{
+			_environment = environment;
 			_sea = sea ?? throw new ArgumentNullException(nameof(sea));
 			_time = time ?? throw new ArgumentNullException(nameof(time));
 			if (!(latticeSpacing > 0) || double.IsInfinity(latticeSpacing) || double.IsNaN(latticeNorth + latticeEast))

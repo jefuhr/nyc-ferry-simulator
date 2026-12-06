@@ -38,6 +38,10 @@ namespace FerrySim.World.Sea
 		public static readonly int StillGridId = Shader.PropertyToID("_FerrySimSeaStillGrid");
 		public static readonly int CoverageId = Shader.PropertyToID("_FerrySimSeaCoverage");
 		public static readonly int CoverageGridId = Shader.PropertyToID("_FerrySimSeaCoverageGrid");
+		public static readonly int WindId = Shader.PropertyToID("_FerrySimSeaWind");
+
+		/// <summary>Packs the wind's shading terms: roughness, whitecap threshold, crest sharpening and the detail frame. Not yet implemented.</summary>
+		public void PackWind(SeaComponentTable table, SeaDetailFrame frame) => throw new NotImplementedException();
 
 		/// <summary>Per component: (kEast, kNorth, phase at the anchor, epoch weight).</summary>
 		public readonly Vector4[] Waves = new Vector4[SeaComponentTable.MaxComponents];
