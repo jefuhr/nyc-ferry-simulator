@@ -30,7 +30,7 @@ namespace FerrySim.World.Sea.Tests
 	/// simulation draws identical frames. Then measures the clipmap's main-thread and render cost into
 	/// artifacts/unity/sea-performance.json. Needs graphics: run without -nographics.
 	/// </summary>
-	public class SeaScreenshotTests
+	public partial class SeaScreenshotTests
 	{
 		private const string ScenePath = "Assets/FerrySim/World/Scenes/LowerEastRiver.unity";
 		private const int Width = 1280;
@@ -353,7 +353,10 @@ namespace FerrySim.World.Sea.Tests
 		[UnityTest]
 		public IEnumerator FarWater_BeyondTheClipmap_IsUnchangedByTheSea()
 		{
-			// From 250 m up the frame spans the clipmap (under the camera) and far patch water out to the horizon.
+			// From 250 m up the frame spans the clipmap (under the camera) and far patch water out to the horizon. No wave
+			// geometry or per-wave shading passes the clipmap: both frames are drawn without the wind's roughness, which
+			// does reach the far water (ADR 0006: tide surface plus shaded ripples) and has its own tests.
+			_material.SetFloat("_WindRoughness", 0f);
 			yield return Look(-2150, -600, 250, -3650, -600);
 			yield return Sea(null);
 			var calm = Capture();
@@ -364,6 +367,7 @@ namespace FerrySim.World.Sea.Tests
 			var horizon = Row(-2150 - 3600, -600);
 			var farChange = MeanAbsoluteDifference(calm, windy, edge, horizon);
 			var nearChange = ChangedFraction(calm, windy, 0, edge - 20);
+			_material.SetFloat("_WindRoughness", 1f);
 			Debug.Log($"From 250 m: far water rows {edge}-{horizon} mean difference calm vs windy {farChange * 255:F2} / 255; near rows 0-{edge - 20}: {nearChange:P1} of pixels changed");
 			Assert.That(horizon - edge, Is.GreaterThan(30), "the far band is tall enough to judge");
 			Assert.That(farChange, Is.LessThan(2.0 / 255.0), "water beyond the clipmap is the patches' flat water");

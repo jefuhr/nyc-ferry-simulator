@@ -94,6 +94,23 @@ namespace FerrySim.World.Sea
 
 		public int Count { get; private set; }
 
+		/// <summary>True when the source supplied the wind at 10 m over the sea (<see cref="SetWind"/>); cleared by <see cref="Reset"/>.</summary>
+		public bool HasWind { get; private set; }
+
+		/// <summary>Wind velocity toward north at 10 m, m/s (zero without wind).</summary>
+		public double WindNorth { get; private set; }
+
+		/// <summary>Wind velocity toward east at 10 m, m/s (zero without wind).</summary>
+		public double WindEast { get; private set; }
+
+		/// <summary>Sets the wind (direction the air moves toward) the sea was raised by, for shading: roughness and whitecaps.</summary>
+		public void SetWind(double north, double east)
+		{
+			HasWind = true;
+			WindNorth = north;
+			WindEast = east;
+		}
+
 		/// <summary>World north of the grid's first (south) row of nodes.</summary>
 		public double GridNorth { get; private set; }
 
@@ -117,6 +134,9 @@ namespace FerrySim.World.Sea
 			Time = time;
 			BlendWeight = 0;
 			Count = 0;
+			HasWind = false;
+			WindNorth = 0;
+			WindEast = 0;
 			SetGrid(anchorNorth - RequiredHalfSpan, anchorEast - RequiredHalfSpan, 2 * RequiredHalfSpan, 2);
 		}
 

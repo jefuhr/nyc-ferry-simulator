@@ -28,6 +28,16 @@ float4 _FerrySimSeaCoverage[FERRYSIM_SEA_COVERAGE * FERRYSIM_SEA_COVERAGE / 4];
 float4 _FerrySimSeaCoverageGrid;   // (first cell east, first cell north, 1 / cell size, cells per side), rel
 float4 _FerrySimWakeRect;          // (west edge, south edge) rel, (1 / width, 1 / height); z == 0: no wake
 float _FerrySimTime;               // simulation render time, seconds
+float4 _FerrySimSeaDelay[FERRYSIM_SEA_MAX_COMPONENTS];  // per component: (cos, sin) of its phase turn over the two foam delays
+float4 _FerrySimSeaWind;           // (down-wind unit east, north, wind speed m/s, detail mean square slope); zero in calm air
+float4 _FerrySimSeaFoam;           // (whitecap level, crest deviation at the anchor, sharpening per deviation, level without breakup)
+float4 _FerrySimSeaDetail;         // roughness layers 0 and 1: (along, across) texture offsets
+float4 _FerrySimSeaDetailStreak;   // streak layer (along, across) texture offsets; z: whitecap cover where not drawn
+
+// The detail frame's tiles (SeaDetailFrame.AlongTile and AcrossTile): change both together.
+#define FERRYSIM_SEA_DETAIL0 float2(4.1, 5.3)
+#define FERRYSIM_SEA_DETAIL1 float2(1.55, 2.0)
+#define FERRYSIM_SEA_STREAK float2(70.0, 7.0)
 TEXTURE2D(_FerrySimWakeTexture);   // r: wake height (m), g: foam (0..1); u east, v north
 SAMPLER(sampler_FerrySimWakeTexture);
 
@@ -63,14 +73,27 @@ float SeaLod(float4 wave, float footprint)
 	return SeaSmoothStep(2.0, 4.0, wavelength / footprint);
 }
 
+// How much of a wave's variance survives linear interpolation between vertices this far apart (the transfer of a
+// triangle filter, sinc squared): crest peaks drawn through the mesh are flattened by it.
+float SeaInterpolation(float wavelength, float spacing)
+{
+	float x = 3.14159265 * spacing / wavelength;
+	float s = x > 1e-4 ? sin(x) / x : 1.0;
+	return s * s;
+}
+
 // Height, its world gradient (d/dEast, d/dNorth), a crest measure (sum of A k cos: positive and large on steep crests)
-// and the summed amplitude, all faded toward the clipmap edge.
-void SeaEvaluate(float2 rel, float chebyshev, float footprint, out float height, out float2 gradient, out float crest, out float energy)
+// and the summed amplitude, all faded toward the clipmap edge. Also, for the wind's shading: the crest measure the two
+// foam delays ago (faded), and the slope variance (sum of (A k)^2 / 2) of what is drawn here (as interpolated between
+// vertices) and of all components, both unfaded.
+void SeaEvaluateWind(float2 rel, float chebyshev, float footprint, out float height, out float2 gradient, out float crest, out float energy,
+	out float4 wind)
 {
 	height = 0.0;
 	gradient = float2(0.0, 0.0);
 	crest = 0.0;
 	energy = 0.0;
+	wind = float4(0.0, 0.0, 0.0, 0.0);
 	int count = (int)_FerrySimSeaParams.x;
 	if (count <= 0)
 	{
@@ -97,15 +120,24 @@ void SeaEvaluate(float2 rel, float chebyshev, float footprint, out float height,
 			if (c < count)
 			{
 				float4 w = _FerrySimSeaWaves[c];
-				float amplitude = w.w * a[j] * SeaLod(w, footprint);
+				float full = w.w * a[j];
+				float amplitude = full * SeaLod(w, footprint);
 				float phase = dot(w.xy, rel) + w.z;
 				float s;
 				float co;
 				sincos(phase, s, co);
+				float k = sqrt(w.x * w.x + w.y * w.y);
+				float4 turn = _FerrySimSeaDelay[c];
 				height += amplitude * co;
 				gradient -= amplitude * s * w.xy;
-				crest += amplitude * sqrt(w.x * w.x + w.y * w.y) * co;
+				crest += amplitude * k * co;
 				energy += abs(amplitude);
+				// cos(phase + w d) = cos cos(w d) - sin sin(w d): the crest the delays ago, from the same sincos.
+				wind.x += amplitude * k * (co * turn.x - s * turn.y);
+				wind.y += amplitude * k * (co * turn.z - s * turn.w);
+				float interpolated = amplitude * SeaInterpolation(6.2831853 / k, footprint);
+				wind.z += 0.5 * interpolated * interpolated * k * k;
+				wind.w += 0.5 * full * full * k * k;
 			}
 		}
 	}
@@ -115,16 +147,25 @@ void SeaEvaluate(float2 rel, float chebyshev, float footprint, out float height,
 	gradient *= fade;
 	crest *= fade;
 	energy *= fade;
+	wind.xy *= fade;
+}
+
+void SeaEvaluate(float2 rel, float chebyshev, float footprint, out float height, out float2 gradient, out float crest, out float energy)
+{
+	float4 wind;
+	SeaEvaluateWind(rel, chebyshev, footprint, height, gradient, crest, energy, wind);
 }
 
 // Slope, crest and summed amplitude of the short components the mesh filtered out at this point (mesh footprint) but the
 // pixel still resolves (pixel footprint), for per-pixel shading on top of the vertex values. Components are packed
 // shortest first, so the loop stops at the first one the mesh draws fully.
-void SeaEvaluateShort(float2 rel, float chebyshev, float meshFootprint, float pixelFootprint, out float2 gradient, out float crest, out float energy)
+void SeaEvaluateShortWind(float2 rel, float chebyshev, float meshFootprint, float pixelFootprint, out float2 gradient, out float crest, out float energy,
+	out float3 wind)
 {
 	gradient = float2(0.0, 0.0);
 	crest = 0.0;
 	energy = 0.0;
+	wind = float3(0.0, 0.0, 0.0);
 	int count = (int)_FerrySimSeaParams.x;
 	float fade = SeaFade(chebyshev);
 	if (count <= 0 || fade <= 0.0)
@@ -173,14 +214,21 @@ void SeaEvaluateShort(float2 rel, float chebyshev, float meshFootprint, float pi
 			}
 			else if (wavelength > pixelLimit)
 			{
-				float weight = max(SeaLod(w, pixelFootprint) - SeaLod(w, meshFootprint), 0.0);
+				float meshWeight = SeaLod(w, meshFootprint);
+				float weight = max(SeaLod(w, pixelFootprint) - meshWeight, 0.0);
 				float amplitude = w.w * a[j] * weight;
 				float s;
 				float co;
 				sincos(dot(w.xy, rel) + w.z, s, co);
+				float4 turn = _FerrySimSeaDelay[c];
 				gradient -= amplitude * s * w.xy;
 				crest += amplitude * k * co;
 				energy += abs(amplitude);
+				wind.x += amplitude * k * (co * turn.x - s * turn.y);
+				wind.y += amplitude * k * (co * turn.z - s * turn.w);
+				// What this adds to the drawn slope variance on top of the mesh's share (unfaded).
+				float meshAmplitude = w.w * a[j] * meshWeight * SeaInterpolation(wavelength, meshFootprint);
+				wind.z += 0.5 * k * k * ((amplitude + meshAmplitude) * (amplitude + meshAmplitude) - meshAmplitude * meshAmplitude);
 			}
 		}
 	}
@@ -188,6 +236,13 @@ void SeaEvaluateShort(float2 rel, float chebyshev, float meshFootprint, float pi
 	gradient *= fade;
 	crest *= fade;
 	energy *= fade;
+	wind.xy *= fade;
+}
+
+void SeaEvaluateShort(float2 rel, float chebyshev, float meshFootprint, float pixelFootprint, out float2 gradient, out float crest, out float energy)
+{
+	float3 wind;
+	SeaEvaluateShortWind(rel, chebyshev, meshFootprint, pixelFootprint, gradient, crest, energy, wind);
 }
 
 // The waves' height alone (what SeaSurfaceEvaluator.Height mirrors).
