@@ -42,17 +42,99 @@ namespace FerrySim.Core.Tests.Sea
 				Assert.That(field.Elevation(6000, -abeam, t), Is.Zero, "abeam port " + abeam);
 			}
 
-			var outer = KelvinWake.HalfAngle + KelvinWake.EdgeWidth;
 			var inside = 0;
 			for (var x = 20.0; x < 550; x += 7)
 			{
-				Assert.That(field.Elevation(6000 - x, x * Math.Tan(outer + 0.01), t), Is.Zero, "outside starboard at " + x);
-				Assert.That(field.Elevation(6000 - x, -x * Math.Tan(outer + 0.01), t), Is.Zero, "outside port at " + x);
+				var outside = KelvinWake.OuterOffset(x) + 0.01;
+				Assert.That(outside, Is.LessThan(x * Math.Tan(KelvinWake.HalfAngle + 3 * Math.PI / 180) + KelvinWake.EdgeMinimum), "the edge is narrow");
+				Assert.That(field.Elevation(6000 - x, outside, t), Is.Zero, "outside starboard at " + x);
+				Assert.That(field.Elevation(6000 - x, -outside, t), Is.Zero, "outside port at " + x);
 				for (var f = 0.0; f < 0.95; f += 0.1)
 					if (field.Elevation(6000 - x, f * x * Math.Tan(KelvinWake.HalfAngle), t) != 0) inside++;
 			}
 
 			Assert.That(inside, Is.GreaterThan(700), "almost every point inside the wedge has a wake");
+		}
+
+		// Stationary phase: each system's phase must be stationary in the wave direction, so its gradient is the wavenumber
+		// and the pattern is smooth. A wrong sign there leaves the phase varying without bound near the cusp, where the wave
+		// direction turns fastest (a pattern finer than any wave and finer than the drawn wake's texels).
+		[TestCase(6.2, 150.0, 25.0, 8.0)]
+		[TestCase(12.5, 26.0, 8.0, 1.5)]
+		public void KelvinPattern_IsSmooth_AcrossTheCuspAndTheEdge(double speed, double length, double beam, double draft)
+		{
+			var size = KelvinWake.SizeScale(length, beam, draft);
+			var k0 = PhysicalConstants.Gravity / (speed * speed);
+			// From tan φ = 0.2 outwards the divergent system is the shortest: tan θ = (1 + √(1 − 8 tan² φ)) / (4 tan φ).
+			var tD = (1 + Math.Sqrt(1 - 8 * 0.04)) / 0.8;
+			var kMax = k0 * (1 + tD * tD);
+			const double step = 0.01;
+			var worstRatio = 0.0;
+			for (var along = length; along < 500; along += 13)
+			{
+				var amplitude = KelvinWake.CuspAmplitude(speed, length, size) / Math.Pow(Math.Max(along, KelvinWake.NearField * length) / length, 1.0 / 3.0);
+				// The weights sum to at most 1.25; the edge and the ramps add at most 1.5 / width per metre.
+				var bound = 1.25 * amplitude * (kMax + 1.5 / KelvinWake.EdgeMinimum + 1.5 / length);
+				var previous = KelvinWake.Elevation(along, 0.2 * along, 0, speed, length, size);
+				for (var offset = 0.2 * along + step; offset < KelvinWake.OuterOffset(along) + 1; offset += step)
+				{
+					var value = KelvinWake.Elevation(along, offset, 0, speed, length, size);
+					var slope = Math.Abs(value - previous) / step;
+					worstRatio = Math.Max(worstRatio, slope / bound);
+					Assert.That(slope, Is.LessThanOrEqualTo(bound), $"along {along}, offset {offset:F2} (tan {offset / along:F4})");
+					previous = value;
+				}
+			}
+
+			TestContext.Out.WriteLine($"worst slope across the cusp {worstRatio:P0} of the wavenumber bound");
+		}
+
+		// The track is a polyline: on the inside of a turn two segments are equally near along each knot's bisector, and the
+		// nearest one's distance astern jumps there by about the offset times the turn at the knot. The elevation must not.
+		[Test]
+		public void Elevation_IsContinuous_OnTheInsideOfATurn()
+		{
+			const double radius = 250, speed = 9, step = 20;
+			var track = new TrafficFixtures.Track { Mmsi = 366000001, Class = TrafficClass.FerryPassenger, Length = 30, Beam = 9, Draft = 1.8 };
+			for (var k = 0; k < 60; k++)
+			{
+				var angle = speed * k * step / radius; // clockwise seen from above: a starboard turn round (0, 0)
+				track.Reports.Add(new TrafficFixtures.Report(k * step, radius * Math.Cos(angle), radius * Math.Sin(angle), speed, angle + Math.PI / 2, angle + Math.PI / 2));
+			}
+
+			var field = Field(track);
+			const double t = 600;
+			var now = speed * t / radius;
+			var size = KelvinWake.SizeScale(30, 9, 1.8);
+			// Steepest anything in the pattern may be: the largest amplitude, the shortest wave kept, the edges and the ramps.
+			var amplitude = KelvinWake.CuspAmplitude(speed, 30, size) / Math.Pow(KelvinWake.NearField, 1.0 / 3.0);
+			var bound = 1.25 * amplitude * (2 * Math.PI / KelvinWake.ShortestWave + 1.5 / KelvinWake.EdgeMinimum + 1.5 / 30 +
+				1.5 / TrafficWakeField.SeamWidth);
+			const double ds = 0.01;
+			var nonZero = 0;
+			var worst = 0.0;
+			foreach (var r in new[] { 140.0, 170, 200, 225, 240 })
+			{
+				// Along an arc inside the turn, across every knot's bisector, from abeam the vessel back 140 degrees.
+				var dAngle = ds / r;
+				var previous = double.NaN;
+				for (var a = now; a > now - 2.45; a -= dAngle)
+				{
+					var value = field.Elevation(r * Math.Cos(a), r * Math.Sin(a), t);
+					if (value != 0) nonZero++;
+					if (!double.IsNaN(previous))
+					{
+						var slope = Math.Abs(value - previous) / ds;
+						worst = Math.Max(worst, slope);
+						Assert.That(slope, Is.LessThanOrEqualTo(bound), $"radius {r}, {(now - a) * 180 / Math.PI:F3} deg astern");
+					}
+
+					previous = value;
+				}
+			}
+
+			TestContext.Out.WriteLine($"steepest slope inside the turn {worst:F3} (bound {bound:F3}); {nonZero} non-zero samples");
+			Assert.That(nonZero, Is.GreaterThan(50000), "the arcs cross the wake");
 		}
 
 		[Test]
@@ -172,18 +254,18 @@ namespace FerrySim.Core.Tests.Sea
 			Assert.That(tug, Is.InRange(0.05, 0.2));
 			Assert.That(ship, Is.InRange(0.25, 0.9));
 
-			// The field reaches that amplitude at the cusp one length astern, and never exceeds it there.
+			// The field reaches about that amplitude on the cusp line within one cusp wavelength (2/3 of 2πU²/g) astern of one
+			// length, where a crest must fall, and never exceeds it there.
 			var field = Field(North(366000001, 25 * Knots));
 			const double t = 600;
 			var head = 25 * Knots * t;
+			var cuspWave = 2.0 / 3.0 * 2 * Math.PI * Math.Pow(25 * Knots, 2) / PhysicalConstants.Gravity;
 			var peak = 0.0;
-			for (var dx = -3.0; dx <= 3.0; dx += 0.05)
-			{
-				var x = 26 + dx;
+			for (var x = 26.0; x <= 26 + cuspWave; x += 0.1)
 				for (var deg = 18.0; deg <= 19.47; deg += 0.05)
 					peak = Math.Max(peak, Math.Abs(field.Elevation(head - x, x * Math.Tan(deg * Math.PI / 180), t)));
-			}
 
+			TestContext.Out.WriteLine($"ferry cusp peak within a cusp wavelength astern of one length {peak:F3} m");
 			Assert.That(peak, Is.InRange(0.5 * ferry, 1.1 * ferry));
 		}
 

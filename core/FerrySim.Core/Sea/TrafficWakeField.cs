@@ -39,7 +39,9 @@ namespace FerrySim.Core.Sea
 	/// that are whole multiples of <see cref="KnotSeconds"/> at or before now, newest first, back past the
 	/// <see cref="AgeLimit"/>. The knots do not slide with the query time, so the track between them is fixed. The polyline stops
 	/// at the first knot where the vessel is absent, and a vessel absent now has no wake. At a point, the nearest segment of the
-	/// polyline (the first of equals) gives the distance astern, the distance off the track, the age and the vessel's speed there.
+	/// polyline gives the distance astern, the distance off the track, the age and the vessel's speed there. Near a knot the
+	/// segments around it share in the wake with smoothly falling weights (see <c>At</c>), so the wake stays continuous where the
+	/// nearest segment changes on the inside of a turn, and a straight track's wake is unchanged.
 	/// </para>
 	/// <para>
 	/// Every member is a pure function of its arguments and the replay. The knots of the current window and a conservative reach
@@ -58,6 +60,13 @@ namespace FerrySim.Core.Sea
 
 		/// <summary>Points in a track: the present position and the knots.</summary>
 		public const int TrackPoints = KnotCount + 1;
+
+		/// <summary>
+		/// How much farther than the nearest a track segment may be, and how far past its ends its foot may lie, and still share in
+		/// the wake at a point, m. Estimate: wide enough that the blend across a knot's bisector spans a few of the drawn wake's
+		/// 1.2 m texels.
+		/// </summary>
+		public const double SeamWidth = 4.0;
 
 		/// <summary>Age at which a wake has gone, s.</summary>
 		public const double AgeLimit = KelvinWake.AgeLimit;
@@ -96,6 +105,9 @@ namespace FerrySim.Core.Sea
 		private readonly double[] _age = new double[TrackPoints];
 		private readonly double[] _speed = new double[TrackPoints];
 		private readonly double[] _along = new double[TrackPoints];
+		private readonly double[] _segmentFoot = new double[KnotCount];
+		private readonly double[] _segmentPast = new double[KnotCount];
+		private readonly double[] _segmentDistance2 = new double[KnotCount];
 
 		/// <summary>
 		/// The wakes of <paramref name="replay"/>'s vessels. Simulation time t reads the replay at t + <paramref name="epochOffset"/>
@@ -392,7 +404,8 @@ namespace FerrySim.Core.Sea
 			}
 
 			var reach = _speedBound[v] * KnotSeconds;
-			var margin = reach + (reach + arc) * KelvinWake.TanOuter + ReachSlack;
+			// A segment's wake may come from its line up to SeamWidth past the track's oldest knot.
+			var margin = reach + (reach + arc + SeamWidth) * KelvinWake.TanOuter + KelvinWake.EdgeMinimum + 2 * SeamWidth + ReachSlack;
 			_minNorth[v] = minNorth - margin;
 			_maxNorth[v] = maxNorth + margin;
 			_minEast[v] = minEast - margin;
@@ -433,42 +446,95 @@ namespace FerrySim.Core.Sea
 			return true;
 		}
 
-		/// <summary>Vessel <paramref name="v"/>'s wake at a point, from the nearest segment of the polyline in hand.</summary>
+		/// <summary>
+		/// Vessel <paramref name="v"/>'s wake at a point, from the polyline in hand. Each segment near the point (up to
+		/// <see cref="SeamWidth"/> farther than the nearest) whose line's foot lies on it (or up to <see cref="SeamWidth"/> past
+		/// its ends) gives the wake from that foot, its line extended; they are averaged with weights falling smoothly with both
+		/// distances. Collinear segments give the same foot, so a straight track's wake is exact; across a knot's bisector on the
+		/// inside of a turn the wake blends instead of jumping. Where no segment has full weight (past the track's ends, outside
+		/// a turn's knots, where the nearest point is a knot) the nearest point's wake makes up the rest of the weight.
+		/// </summary>
 		private double At(int v, int points, double north, double east)
 		{
-			var best = double.PositiveInfinity;
-			var segment = 0;
-			var along = 0.0;
-			for (var j = 0; j + 1 < points; j++)
+			var segments = points - 1;
+			var nearest2 = double.PositiveInfinity;
+			var nearest = 0;
+			for (var j = 0; j < segments; j++)
 			{
 				var dn = _north[j + 1] - _north[j];
 				var de = _east[j + 1] - _east[j];
 				var rn = north - _north[j];
 				var re = east - _east[j];
 				var length2 = dn * dn + de * de;
+				var length = _along[j + 1] - _along[j];
 				var s = length2 > 0 ? (rn * dn + re * de) / length2 : 0.0;
-				s = s < 0.0 ? 0.0 : s > 1.0 ? 1.0 : s;
-				var qn = rn - s * dn;
-				var qe = re - s * de;
+				var clamped = s < 0.0 ? 0.0 : s > 1.0 ? 1.0 : s;
+				var qn = rn - clamped * dn;
+				var qe = re - clamped * de;
 				var d2 = qn * qn + qe * qe;
-				if (d2 < best)
+				_segmentFoot[j] = s;
+				_segmentPast[j] = (s < 0.0 ? -s : s > 1.0 ? s - 1.0 : 0.0) * length;
+				_segmentDistance2[j] = d2;
+				if (d2 < nearest2)
 				{
-					best = d2;
-					segment = j;
-					along = s;
+					nearest2 = d2;
+					nearest = j;
 				}
 			}
 
-			var k = segment;
-			var age = _age[k] + along * (_age[k + 1] - _age[k]);
+			var reach = Math.Sqrt(nearest2) + SeamWidth;
+			var reach2 = reach * reach;
+			var sum = 0.0;
+			var weights = 0.0;
+			var most = 0.0;
+			for (var j = 0; j < segments; j++)
+			{
+				if (!(_segmentDistance2[j] < reach2) || !(_segmentPast[j] < SeamWidth))
+				{
+					continue;
+				}
+
+				var near = Fade((Math.Sqrt(_segmentDistance2[j]) - Math.Sqrt(nearest2)) / SeamWidth);
+				var weight = near * Fade(_segmentPast[j] / SeamWidth);
+				if (!(weight > 0.0))
+				{
+					continue;
+				}
+
+				weights += weight;
+				most = Math.Max(most, weight);
+				sum += weight * Wake(v, j, _segmentFoot[j], north, east);
+			}
+
+			var rest = 1.0 - most;
+			if (rest > 0.0)
+			{
+				var s = _segmentFoot[nearest];
+				weights += rest;
+				sum += rest * Wake(v, nearest, s < 0.0 ? 0.0 : s > 1.0 ? 1.0 : s, north, east);
+			}
+
+			return sum / weights;
+		}
+
+		/// <summary>The wake from the point a fraction <paramref name="s"/> along segment <paramref name="j"/>'s line (0 to 1 on the segment).</summary>
+		private double Wake(int v, int j, double s, double north, double east)
+		{
+			var age = _age[j] + s * (_age[j + 1] - _age[j]);
 			if (!(age < AgeLimit))
 			{
 				return 0.0;
 			}
 
-			return KelvinWake.Elevation(_along[k] + along * (_along[k + 1] - _along[k]), Math.Sqrt(best), age,
-				_speed[k] + along * (_speed[k + 1] - _speed[k]), _length[v], _size[v]);
+			var fn = _north[j] + s * (_north[j + 1] - _north[j]);
+			var fe = _east[j] + s * (_east[j + 1] - _east[j]);
+			var offset = Math.Sqrt((north - fn) * (north - fn) + (east - fe) * (east - fe));
+			return KelvinWake.Elevation(_along[j] + s * (_along[j + 1] - _along[j]), offset, age,
+				_speed[j] + s * (_speed[j + 1] - _speed[j]), _length[v], _size[v]);
 		}
+
+		/// <summary>1 at 0, 0 from 1 on, smooth between.</summary>
+		private static double Fade(double u) => u <= 0.0 ? 1.0 : u >= 1.0 ? 0.0 : 1.0 - u * u * (3.0 - 2.0 * u);
 
 		/// <summary>
 		/// A bound on the vessel's speed over the ground anywhere in the replay, m/s: per interval the most of both ends' AIS

@@ -9,6 +9,7 @@ namespace FerrySim.Core.Sea
 	/// A deep-water Kelvin pattern: inside a wedge of half angle asin(1/3) a transverse system (crests across the track,
 	/// wavelength 2πU²/g on it) and a divergent system that meets it on the cusp lines, by stationary phase. The amplitude comes
 	/// from the vessel's speed and size through the length Froude number and decays astern like (x / L)^(−1/3), as cusp waves do.
+	/// It ramps in over the first ship length astern of the reported position (the hull and the stern's forming waves).
 	/// <para>
 	/// The pattern is theory; every amplitude, fade and edge constant here is an estimate, pending crew observations or measured
 	/// wake heights. The drawn wake (Unity's <c>WakeRenderer</c>) mirrors this maths in single precision, so a change here must be
@@ -56,8 +57,17 @@ namespace FerrySim.Core.Sea
 		/// <summary>Wavelength from which a wave system has its full weight, m. Estimate.</summary>
 		public const double ShortWaveFull = 5.0;
 
-		/// <summary>tan of the wedge's outer edge (<see cref="HalfAngle"/> + <see cref="EdgeWidth"/>): no wake where offset ≥ along × this.</summary>
+		/// <summary>tan <see cref="HalfAngle"/>: 1 / (2√2).</summary>
+		public static readonly double TanHalf = Math.Tan(HalfAngle);
+
+		/// <summary>tan of the wedge's outer edge (<see cref="HalfAngle"/> + <see cref="EdgeWidth"/>).</summary>
 		public static readonly double TanOuter = Math.Tan(HalfAngle + EdgeWidth);
+
+		/// <summary>
+		/// Narrowest soft edge outside the cusp lines, m. Estimate: near the stern the 2° edge is narrower than the drawn wake
+		/// target's 1.2 m texels, and a cliff there could not be drawn.
+		/// </summary>
+		public const double EdgeMinimum = 3.0;
 
 		/// <summary>
 		/// The size scale of a hull, m: √(L ∛(L B T)), the geometric mean of the length and the cube root of the box volume. The
@@ -85,47 +95,58 @@ namespace FerrySim.Core.Sea
 		/// <summary>
 		/// The wake's elevation, m, at a point <paramref name="along"/> metres astern along the track (from the vessel's reported
 		/// position) and <paramref name="offset"/> metres off it (unsigned), where the water is <paramref name="age"/> s old and the
-		/// vessel passed at <paramref name="speed"/> m/s. Zero outside the wedge, below the speed cut-off and from the age limit on.
+		/// vessel passed at <paramref name="speed"/> m/s. Zero outside the wedge (<see cref="OuterOffset"/>), below the speed
+		/// cut-off and from the age limit on.
 		/// </summary>
 		public static double Elevation(double along, double offset, double age, double speed, double length, double size)
 		{
 			if (!(speed >= SpeedCutoff) || !(age < AgeLimit) || !(along > 0) || !(offset >= 0) || !(length > 0) || !(size > 0))
 				return 0.0;
-			if (!(offset < along * TanOuter)) return 0.0;
+			var inner = along * TanHalf;
+			var width = Math.Max(along * (TanOuter - TanHalf), EdgeMinimum);
+			if (!(offset < inner + width)) return 0.0;
+			var edge = offset <= inner ? 1.0 : 1.0 - Smooth((offset - inner) / width);
 			var tan = offset / along;
-			var angle = Math.Atan(tan);
-			var edge = angle <= HalfAngle ? 1.0 : 1.0 - Smooth((angle - HalfAngle) / EdgeWidth);
-			var c = angle < HalfAngle ? angle / HalfAngle : 1.0;
+			var c = tan < TanHalf ? Math.Atan(tan) / HalfAngle : 1.0;
+
+			// Each system's waves travel at θ to the track, tan φ = tan θ / (1 + 2 tan² θ), with phase
+			// k0 x √(1 + tan² θ) (1 − tan θ tan φ), which is stationary in θ there. Beyond the cusp line both systems keep the
+			// cusp's wave direction (tan θ = 1/√2).
+			var tanCusp = Math.Min(tan, TanHalf);
 			var k0 = PhysicalConstants.Gravity / (speed * speed);
-			var discriminant = 1.0 - 8.0 * tan * tan;
+			var discriminant = 1.0 - 8.0 * tanCusp * tanCusp;
 			var root = discriminant > 0 ? Math.Sqrt(discriminant) : 0.0;
 
 			// Transverse system: tan θ = 2 tan φ / (1 + √(1 − 8 tan² φ)), the small root, written so it is exact on the track.
-			var tT = 2.0 * tan / (1.0 + root);
+			var tT = 2.0 * tanCusp / (1.0 + root);
 			var sumT = 1.0 + tT * tT;
-			var phaseT = k0 * along * Math.Sqrt(sumT) * (1.0 + tT * tan);
+			var phaseT = k0 * along * Math.Sqrt(sumT) * (1.0 - tT * tan);
 			var weightT = TransverseShare * (1.0 - 0.5 * c * c) * ShortWave(2.0 * Math.PI / (k0 * sumT));
 			var sum = weightT * Math.Cos(phaseT);
 
 			// Divergent system: the large root; it carries no weight near the track, where its waves are very short.
 			var c2 = c * c;
 			var weightD = (1.0 - 0.5 * TransverseShare) * c2 * c2;
-			if (weightD > 1e-12)
+			if (weightD > 1e-6)
 			{
-				var tD = (1.0 + root) / (4.0 * tan);
+				var tD = (1.0 + root) / (4.0 * tanCusp);
 				var sumD = 1.0 + tD * tD;
 				var waveD = 2.0 * Math.PI / (k0 * sumD);
 				if (waveD > ShortestWave)
 				{
-					var phaseD = k0 * along * Math.Sqrt(sumD) * (1.0 + tD * tan);
+					var phaseD = k0 * along * Math.Sqrt(sumD) * (1.0 - tD * tan);
 					sum += weightD * ShortWave(waveD) * Math.Cos(phaseD);
 				}
 			}
 
 			var distance = Math.Max(along, NearField * length) / length;
-			var amplitude = CuspAmplitude(speed, length, size) / Math.Pow(distance, 1.0 / 3.0) * SpeedFade(speed) * AgeFade(age) * edge;
+			var amplitude = CuspAmplitude(speed, length, size) / Math.Pow(distance, 1.0 / 3.0) * Smooth(along / length) *
+				SpeedFade(speed) * AgeFade(age) * edge;
 			return amplitude * sum;
 		}
+
+		/// <summary>Distance off the track beyond which a wake is zero, <paramref name="along"/> metres astern, m.</summary>
+		public static double OuterOffset(double along) => along * TanHalf + Math.Max(along * (TanOuter - TanHalf), EdgeMinimum);
 
 		/// <summary>0 at the speed cut-off, 1 from <see cref="SpeedFull"/>, smooth between.</summary>
 		public static double SpeedFade(double speed) =>
