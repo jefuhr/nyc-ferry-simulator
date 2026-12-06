@@ -226,6 +226,108 @@ namespace FerrySim.World.Sea.Tests
 			File.WriteAllText(Path.Combine(ArtifactDirectory, "wake-performance.json"), report.ToString());
 			Debug.Log($"Wake renderer cost, 24 sources: main {Summary(main)}; render and wait {Summary(gpu)}; readback only {Summary(roundTrip)}");
 			Assert.That(main.Average(), Is.LessThan(1.0), "the main-thread work stays under a millisecond");
+			Assert.That(gpu.Average() - roundTrip.Average(), Is.LessThan(1.5), "the pass with 24 crowded sources stays under 1.5 ms");
+		}
+
+		// The member the water reads to decide whether to draw: on while a wake is drawn, off (and the hook cleared) when none is.
+		[UnityTest]
+		public IEnumerator SourceCount_FollowsTheActiveWakes()
+		{
+			_wakes.Configure(null, 26, 8, 1.5);
+			Assert.That(_wakes.SourceCount, Is.Zero);
+			_wakes.Render(600, true, 0, 0, 10, 0, 0);
+			_wakes.Render(604, true, 40, 0, 10, 0, 0);
+			Assert.That(_wakes.Drawing, Is.True);
+			Assert.That(_wakes.SourceCount, Is.EqualTo(1), "the own ship, moving, with no traffic");
+			Assert.That(SeaWakeHook.Active, Is.True);
+			yield return null;
+			_wakes.Render(605, true, 40, 0, 0, 0, 0);
+			Assert.That(_wakes.Drawing, Is.False);
+			Assert.That(_wakes.SourceCount, Is.Zero, "stopped: no wake");
+			Assert.That(SeaWakeHook.Active, Is.False);
+			_wakes.Configure(Harbor(600), 26, 8, 1.5);
+			_wakes.Render(600, false, 0, 0, 0, 0, 0);
+			Assert.That(_wakes.SourceCount, Is.EqualTo(5), "five traffic wakes, no own ship");
+			Assert.That(SeaWakeHook.Active, Is.True);
+		}
+
+		// The foam reads as a wake, not painted lines: the turbulent band behind the stern widens and thins with age, and the edge
+		// foam along the wedge breaks into patches.
+		[UnityTest]
+		public IEnumerator Foam_CentreBandWidensAndFades_EdgeFoamBreaksUp()
+		{
+			const double time = 600.0;
+			const double speed = 10.0;
+			_wakes.Configure(null, 26, 8, 1.5);
+			for (var t = time - 70; t <= time + 1e-9; t += 0.25)
+			{
+				_wakes.Render(t, true, speed * (t - time) + 150, 0, speed, 0, 0);
+			}
+
+			yield return null;
+			ReadHeights(_wakes.Target, out var foam);
+			float At(double north, double east)
+			{
+				const int n = WakeRenderer.Resolution;
+				var row = (int)Math.Floor((north - _wakes.CenterNorth + 0.5 * WakeRenderer.Size) / WakeRenderer.Texel);
+				var column = (int)Math.Floor((east - _wakes.CenterEast + 0.5 * WakeRenderer.Size) / WakeRenderer.Texel);
+				return row < 0 || row >= n || column < 0 || column >= n ? 0f : foam[row * n + column];
+			}
+
+			// Across the track 30 m and 200 m astern (3 s and 20 s old): the band's half width (farthest texel with foam, inside the
+			// wedge's inner half) and its peak.
+			void Band(double astern, out double width, out double peak)
+			{
+				width = 0;
+				peak = 0;
+				for (var east = -60.0; east <= 60.0; east += 0.25)
+				{
+					var value = At(150 - astern, east);
+					if (Math.Abs(east) < 0.5 * astern * Math.Tan(KelvinWake.HalfAngle))
+					{
+						peak = Math.Max(peak, value);
+						if (value > 0.05f) width = Math.Max(width, Math.Abs(east));
+					}
+				}
+			}
+
+			Band(30, out var nearWidth, out var nearPeak);
+			Band(200, out var farWidth, out var farPeak);
+
+			// Along each cusp line from 50 m to 150 m astern (5 s to 15 s old): how much of it is bare between patches.
+			var samples = 0;
+			var bare = 0;
+			var white = 0;
+			var peak = 0f;
+			for (var side = -1; side <= 1; side += 2)
+			{
+				for (var astern = 50.0; astern <= 150.0; astern += 1.0)
+				{
+					var value = At(150 - astern, side * astern * Math.Tan(KelvinWake.HalfAngle));
+					peak = Math.Max(peak, value);
+				}
+			}
+
+			for (var side = -1; side <= 1; side += 2)
+			{
+				for (var astern = 50.0; astern <= 150.0; astern += 1.0)
+				{
+					var value = At(150 - astern, side * astern * Math.Tan(KelvinWake.HalfAngle));
+					samples++;
+					if (value < 0.2f * peak) bare++;
+					if (value > 0.5f * peak) white++;
+				}
+			}
+
+			Debug.Log($"Wake foam: centre band half width {nearWidth:F1} m at 30 m astern, {farWidth:F1} m at 200 m; peak foam {nearPeak:F3} and {farPeak:F3}; " +
+				$"cusp lines peak {peak:F2}, {bare} of {samples} samples bare, {white} white");
+			Assert.That(farWidth, Is.GreaterThan(1.5 * nearWidth), "the band widens with age");
+			Assert.That(nearPeak, Is.GreaterThan(0.6), "white behind the stern");
+			Assert.That(farPeak, Is.LessThan(0.7 * nearPeak), "the band thins as it widens");
+			Assert.That(farWidth, Is.GreaterThan(0.0), "and is still there 20 s on");
+			Assert.That(peak, Is.GreaterThan(0.2f), "there is edge foam");
+			Assert.That((double)bare / samples, Is.GreaterThan(0.25), "the edge foam breaks up");
+			Assert.That((double)white / samples, Is.GreaterThan(0.05), "into patches, not a haze");
 		}
 
 		private static string Json(List<double> samples)

@@ -32,8 +32,17 @@ namespace FerrySim.World.Sea
 		/// <summary><see cref="VesselAt"/> for the own ship's slot.</summary>
 		public const int OwnShip = -1;
 
-		// Margin around a source's quad beyond the wedge and the stern foam, m.
-		private const double QuadSlack = 2.0;
+		/// <summary>Pieces drawn per source: a rectangle around each segment of its track, then a square around each knot.</summary>
+		public const int PiecesPerSource = 2 * (Points - 1);
+
+		/// <summary>Pieces in the mesh.</summary>
+		public const int MaxPieces = MaxSources * PiecesPerSource;
+
+		// Margin around each piece beyond the wedge, the foam and the seam, m: covers the shader's single-precision rounding.
+		private const double PieceSlack = 2.0;
+
+		// Margin on the age beyond which a piece draws nothing, s.
+		private const double AgeSlack = 0.05;
 
 		private readonly WakeTrack _own = new WakeTrack();
 		private readonly WakeTrack[] _rings = new WakeTrack[MaxSources];
@@ -161,58 +170,189 @@ namespace FerrySim.World.Sea
 		}
 
 		/// <summary>
-		/// Writes four vertices per slot (x east, y north, relative to the centre, m): each source's quad, the box around its track
-		/// widened by the wedge and stern foam, clamped to a little beyond the target's <paramref name="halfSize"/>. A source
-		/// outside the target and an unused slot get a degenerate quad at the centre.
+		/// Writes four vertices per piece, <see cref="PiecesPerSource"/> pieces per slot (x east, y north, relative to the centre,
+		/// m), whose union holds every point where the source's wake or foam is non-zero, so drawing only them draws the whole
+		/// wake. A point's wake comes from segments whose line's foot lies within the seam width of their ends, at that foot, and
+		/// from its nearest point on the track. Piece k (k &lt; <see cref="Points"/> − 1) is the rectangle around segment k,
+		/// extended along it by the seam width at both ends and widened on each side by the widest the wedge, the stern foam and
+		/// the cusp foam reach from any such foot (at the older end plus the seam width); it holds the feet's contributions and a
+		/// nearest point inside the segment. Piece <see cref="Points"/> − 1 + k is the square around knot k + 1 as wide as its own
+		/// wedge, for points whose nearest point is that knot (outside a turn, past the track's end). A piece whose ages are all
+		/// at or past <see cref="KelvinWake.AgeLimit"/> draws nothing and, like unused pieces and slots, is a degenerate quad at
+		/// the centre. Pieces overlap; the shader writes each texel once per source.
 		/// </summary>
-		public void Quads(Vector3[] vertices, double halfSize)
+		public void Pieces(Vector3[] vertices)
 		{
-			if (vertices == null || vertices.Length < MaxSources * 4)
+			if (vertices == null || vertices.Length < MaxPieces * 4)
 			{
-				throw new ArgumentException("Quads need " + MaxSources * 4 + " vertices.", nameof(vertices));
+				throw new ArgumentException("Pieces need " + MaxPieces * 4 + " vertices.", nameof(vertices));
 			}
 
-			var limit = halfSize * 1.01;
 			for (var slot = 0; slot < MaxSources; slot++)
 			{
-				var v = slot * 4;
 				var n = slot < Count ? _slotPoints[slot] : 0;
-				if (n < 2)
-				{
-					vertices[v] = vertices[v + 1] = vertices[v + 2] = vertices[v + 3] = Vector3.zero;
-					continue;
-				}
-
 				var first = slot * Points;
-				double minNorth = double.PositiveInfinity, maxNorth = double.NegativeInfinity;
-				double minEast = double.PositiveInfinity, maxEast = double.NegativeInfinity;
-				for (var i = first; i < first + n; i++)
+				var beam = n >= 2 ? 0.5 * _slotBeam[slot] : 0.0;
+				for (var k = 0; k < Points - 1; k++)
 				{
-					minNorth = Math.Min(minNorth, _north[i]);
-					maxNorth = Math.Max(maxNorth, _north[i]);
-					minEast = Math.Min(minEast, _east[i]);
-					maxEast = Math.Max(maxEast, _east[i]);
-				}
+					var segment = (slot * PiecesPerSource + k) * 4;
+					var knot = (slot * PiecesPerSource + Points - 1 + k) * 4;
+					if (k + 1 >= n)
+					{
+						Degenerate(vertices, segment);
+						Degenerate(vertices, knot);
+						continue;
+					}
 
-				// The wedge (whose wake may come from up to the seam width past the oldest point), its narrowest edge, the stern foam.
-				var margin = (_along[first + n - 1] + TrafficWakeField.SeamWidth) * KelvinWake.TanOuter + KelvinWake.EdgeMinimum +
-					TrafficWakeField.SeamWidth + _slotBeam[slot] + QuadSlack;
-				var south = Math.Max(minNorth - margin - CenterNorth, -limit);
-				var north = Math.Min(maxNorth + margin - CenterNorth, limit);
-				var west = Math.Max(minEast - margin - CenterEast, -limit);
-				var east = Math.Min(maxEast + margin - CenterEast, limit);
-				if (!(south < north) || !(west < east))
-				{
-					vertices[v] = vertices[v + 1] = vertices[v + 2] = vertices[v + 3] = Vector3.zero;
-					continue;
-				}
+					var a = first + k;
+					var b = a + 1;
+					var an = _north[a] - CenterNorth;
+					var ae = _east[a] - CenterEast;
+					var bn = _north[b] - CenterNorth;
+					var be = _east[b] - CenterEast;
+					var dn = bn - an;
+					var de = be - ae;
+					var length = Math.Sqrt(dn * dn + de * de);
+					var seam = TrafficWakeField.SeamWidth;
 
-				vertices[v] = new Vector3((float)west, (float)south, 0f);
-				vertices[v + 1] = new Vector3((float)west, (float)north, 0f);
-				vertices[v + 2] = new Vector3((float)east, (float)north, 0f);
-				vertices[v + 3] = new Vector3((float)east, (float)south, 0f);
+					// The youngest age any foot on the segment's line within the seam width of its ends can have.
+					var youngest = length > 0 ? _age[a] - seam * Math.Abs(_age[b] - _age[a]) / length : _age[a];
+					if (youngest >= KelvinWake.AgeLimit + AgeSlack)
+					{
+						Degenerate(vertices, segment);
+					}
+					else
+					{
+						var un = length > 0 ? dn / length : 1.0;
+						var ue = length > 0 ? de / length : 0.0;
+						var extend = seam + PieceSlack;
+						var half = Reach(_along[b] + seam, beam);
+						Corner(vertices, segment, an - un * extend, ae - ue * extend, -ue, un, half);
+						Corner(vertices, segment + 1, an - un * extend, ae - ue * extend, ue, -un, half);
+						Corner(vertices, segment + 2, bn + un * extend, be + ue * extend, ue, -un, half);
+						Corner(vertices, segment + 3, bn + un * extend, be + ue * extend, -ue, un, half);
+					}
+
+					if (_age[b] >= KelvinWake.AgeLimit + AgeSlack)
+					{
+						Degenerate(vertices, knot);
+					}
+					else
+					{
+						Fan(vertices, knot, b, k + 2 < n, an, ae, bn, be, Reach(_along[b], beam));
+					}
+				}
 			}
 		}
+
+		/// <summary>
+		/// The piece around knot <paramref name="b"/> (relative north and east <paramref name="bn"/>, <paramref name="be"/>;
+		/// the previous point at <paramref name="an"/>, <paramref name="ae"/>) holding the points within
+		/// <paramref name="half"/> of it whose nearest point on the track is the knot itself: beyond the end of the segment
+		/// before it and before the start of the segment after it. Past the track's last point that is a half plane, covered by
+		/// the rectangle reaching <paramref name="half"/> beyond the knot; at a knot between two segments it is the wedge outside
+		/// the turn between the two segments' normals, covered by the quad of the knot, the two normals' ends at
+		/// <paramref name="half"/>, and where the tangents there meet. A knot on a straight track has none; a turn of more than
+		/// a right angle gets the square around the knot.
+		/// </summary>
+		private void Fan(Vector3[] vertices, int knot, int b, bool next, double an, double ae, double bn, double be, double half)
+		{
+			var u1n = bn - an;
+			var u1e = be - ae;
+			var l1 = Math.Sqrt(u1n * u1n + u1e * u1e);
+			if (!(l1 > 0))
+			{
+				Square(vertices, knot, bn, be, half);
+				return;
+			}
+
+			u1n /= l1;
+			u1e /= l1;
+			if (!next)
+			{
+				// Past the last point: the half plane beyond it.
+				Corner(vertices, knot, bn, be, -u1e, u1n, half);
+				Corner(vertices, knot + 1, bn, be, u1e, -u1n, half);
+				Corner(vertices, knot + 2, bn + u1n * half, be + u1e * half, u1e, -u1n, half);
+				Corner(vertices, knot + 3, bn + u1n * half, be + u1e * half, -u1e, u1n, half);
+				return;
+			}
+
+			var cn = _north[b + 1] - CenterNorth;
+			var ce = _east[b + 1] - CenterEast;
+			var u2n = cn - bn;
+			var u2e = ce - be;
+			var l2 = Math.Sqrt(u2n * u2n + u2e * u2e);
+			if (!(l2 > 0))
+			{
+				Square(vertices, knot, bn, be, half);
+				return;
+			}
+
+			u2n /= l2;
+			u2e /= l2;
+			var cross = u1n * u2e - u1e * u2n;
+			if (Math.Abs(cross) < 1e-9 && u1n * u2n + u1e * u2e > 0)
+			{
+				// Straight on: the segments' rectangles, reaching past the knot, hold every point.
+				Degenerate(vertices, knot);
+				return;
+			}
+
+			// The normals bounding the wedge: m1 across the first segment, away from the second; m2 across the second, toward
+			// the first's direction.
+			double m1n = -u1e, m1e = u1n;
+			if (m1n * u2n + m1e * u2e > 0)
+			{
+				m1n = -m1n;
+				m1e = -m1e;
+			}
+
+			double m2n = -u2e, m2e = u2n;
+			if (m2n * u1n + m2e * u1e < 0)
+			{
+				m2n = -m2n;
+				m2e = -m2e;
+			}
+
+			var cosine = m1n * m2n + m1e * m2e;
+			if (!(cosine > 0.0))
+			{
+				Square(vertices, knot, bn, be, half);
+				return;
+			}
+
+			// Slack on the wedge's sides covers the shader's rounding at the rays.
+			var reach = half + PieceSlack;
+			var tip = reach / (1.0 + cosine);
+			vertices[knot] = Point(bn - (m1n + m2n) * PieceSlack, be - (m1e + m2e) * PieceSlack);
+			vertices[knot + 1] = Point(bn + m1n * reach - m2n * PieceSlack, be + m1e * reach - m2e * PieceSlack);
+			vertices[knot + 2] = Point(bn + (m1n + m2n) * tip, be + (m1e + m2e) * tip);
+			vertices[knot + 3] = Point(bn + m2n * reach - m1n * PieceSlack, be + m2e * reach - m1e * PieceSlack);
+		}
+
+		private static Vector3 Point(double north, double east) => new Vector3((float)east, (float)north, 0f);
+
+		private static void Square(Vector3[] vertices, int i, double north, double east, double half)
+		{
+			vertices[i] = Point(north - half, east - half);
+			vertices[i + 1] = Point(north + half, east - half);
+			vertices[i + 2] = Point(north + half, east + half);
+			vertices[i + 3] = Point(north - half, east + half);
+		}
+
+		/// <summary>
+		/// The farthest off the track's line the wake or foam reaches from a point <paramref name="along"/> m astern: the wedge to
+		/// its outer edge and its narrowest edge (the cusp foam lies inside it), or the stern foam's half beam plus its spread.
+		/// </summary>
+		private static double Reach(double along, double halfBeam) =>
+			Math.Max(along * KelvinWake.TanOuter + KelvinWake.EdgeMinimum, halfBeam + WakeShaderMirror.FoamSpread * along) + PieceSlack;
+
+		private static void Corner(Vector3[] vertices, int i, double north, double east, double sideNorth, double sideEast, double half) =>
+			vertices[i] = new Vector3((float)(east + sideEast * half), (float)(north + sideNorth * half), 0f);
+
+		private static void Degenerate(Vector3[] vertices, int i) =>
+			vertices[i] = vertices[i + 1] = vertices[i + 2] = vertices[i + 3] = Vector3.zero;
 
 		private void UpdateOwn(double packTime, bool valid, double north, double east, double speed)
 		{

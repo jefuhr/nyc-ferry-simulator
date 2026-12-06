@@ -348,6 +348,46 @@ namespace FerrySim.Core.Tests.Sea
 			Assert.That(nonZero, Is.GreaterThan(50));
 		}
 
+		// The culling state (knots prepared per vessel, the candidates around the last query) must never change a result: queries
+		// that jump kilometres away and back, across many knot windows and back in time, give the unculled sum's bits.
+		[Test]
+		public void Culled_EqualsUnculled_AcrossFarJumpsAndTimeJumps()
+		{
+			var pack = TrafficFixtures.Pack(Crowd(60, 3000));
+			var culled = new TrafficWakeField(new TrafficReplay(pack), 12.5, 7);
+			var unculled = new TrafficWakeField(new TrafficReplay(pack), 12.5, 7, cull: false);
+			var random = new Random(5);
+			var nonZero = 0;
+			var time = 400.0;
+			for (var i = 0; i < 6000; i++)
+			{
+				double n, e;
+				switch (i % 5)
+				{
+					case 0: n = random.NextDouble() * 6000 - 3000; e = random.NextDouble() * 6000 - 3000; break;
+					case 1: n = 25000 * (random.NextDouble() - 0.5); e = 25000 * (random.NextDouble() - 0.5); break;
+					case 2: n = 300 * Math.Sin(i * 0.01); e = 300 * Math.Cos(i * 0.013); break;
+					case 3: n = -2900 + random.NextDouble() * 50; e = 2900 - random.NextDouble() * 50; break;
+					default: n = random.NextDouble() * 600 - 300; e = random.NextDouble() * 600 - 300; break;
+				}
+
+				// Mostly forward in small steps, sometimes a jump of minutes either way.
+				time += i % 97 == 0 ? (random.NextDouble() - 0.5) * 400 : 0.01 + random.NextDouble() * 0.3;
+				time = Math.Max(300, Math.Min(700, time));
+				var a = culled.Elevation(n, e, time);
+				Bits(a, unculled.Elevation(n, e, time));
+				if (a != 0) nonZero++;
+				culled.SampleHull(n, e, 0.7 * i, 40, 12, time, out var x);
+				unculled.SampleHull(n, e, 0.7 * i, 40, 12, time, out var y);
+				Bits(x.Elevation, y.Elevation);
+				Bits(x.SlopeForward, y.SlopeForward);
+				Bits(x.SlopeStarboard, y.SlopeStarboard);
+			}
+
+			TestContext.Out.WriteLine("non-zero samples: " + nonZero);
+			Assert.That(nonZero, Is.GreaterThan(300), "the queries cross wakes");
+		}
+
 		[Test]
 		public void KnotWindowShift_HasTheBitsOfAFullFill()
 		{
