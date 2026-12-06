@@ -48,6 +48,7 @@ namespace FerrySim.World.Sea.Tests
 		private SeaClipmap _clipmap;
 		private double _simTime;
 		private WindSeaComponentSource _windy;
+		private Material _material;
 		private readonly List<UnityEngine.Object> _temporary = new List<UnityEngine.Object>();
 
 		private static string ArtifactDirectory => Path.Combine(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..")), "artifacts", "unity");
@@ -85,7 +86,10 @@ namespace FerrySim.World.Sea.Tests
 			}
 
 			_water = SeaFixtures.Water(-6250, -3250, 18, datum, slice.WaterLevelNavd88, 0.0);
-			var material = slice.GetComponent<MeshRenderer>().sharedMaterial;
+			// A copy of the water material, so tests can change its properties without touching the asset.
+			var material = new Material(slice.GetComponent<MeshRenderer>().sharedMaterial) { name = "sea test water" };
+			_temporary.Add(material);
+			_material = material;
 			_waterRoot = new GameObject("sea test water") { layer = WorldLayers.Water };
 			_waterRoot.transform.SetParent(georeference.transform, false);
 			_west = Patch("west", -30, 20, material);
@@ -111,6 +115,7 @@ namespace FerrySim.World.Sea.Tests
 
 			_temporary.Clear();
 			if (_waterRoot != null) UnityEngine.Object.Destroy(_waterRoot);
+			SeaWakeHook.Clear();
 			SeaShaderState.UploadOff();
 			if (_scene.IsValid() && _scene.isLoaded)
 			{
@@ -185,6 +190,7 @@ namespace FerrySim.World.Sea.Tests
 			yield return Sea(_windy);
 			var windy = Capture();
 			Save(windy, "sea-windy.png");
+			LogSeaState("sea-windy.png: 12 m/s wind, 6 km fetch, exposure 0.6, depth 12 m", SeaFixtures.UniformCoreSea(12, 6000, 0.6, 12), _windy);
 			AssertWaterBelowHorizon(windy);
 			var calmVariance = LuminanceVariance(calm, 0, Height / 3);
 			var windyVariance = LuminanceVariance(windy, 0, Height / 3);
@@ -204,6 +210,129 @@ namespace FerrySim.World.Sea.Tests
 			yield return Sea(_windy);
 			var moved = Capture();
 			Assert.That(ChangedFraction(second, moved, 0, Height / 3), Is.GreaterThan(0.01), "the sea moves with simulation time");
+		}
+
+		[UnityTest]
+		public IEnumerator RealWindSea_12MetresPerSecond_Over15KilometresOfFetch()
+		{
+			// What the core model produces for a fresh breeze over open water: no tuning, printed with its significant height.
+			var sea = SeaFixtures.UniformCoreSea(12, 15000, 0, 20);
+			var source = new WindSeaComponentSource(sea, 0, 0, 250, () => _simTime);
+			yield return Look(-2150, -600, 5, -3500, -900);
+			yield return Sea(null);
+			var calm = Capture();
+			yield return Sea(source);
+			Assert.That(_clipmap.Drawing, Is.True);
+			var windy = Capture();
+			Save(windy, "sea-windy-12ms-15km.png");
+			AssertWaterBelowHorizon(windy);
+			LogSeaState("sea-windy-12ms-15km.png: 12 m/s wind, 15 km fetch, exposure 0, depth 20 m", sea, source);
+			var calmVariance = LuminanceVariance(calm, 0, Height / 3);
+			var windyVariance = LuminanceVariance(windy, 0, Height / 3);
+			Debug.Log($"12 m/s over 15 km: luminance variance in the lower third calm {calmVariance:F5}, windy {windyVariance:F5}; foam {FoamFraction(windy, 0, Height / 3):P2} of the lower third");
+			Assert.That(windyVariance, Is.GreaterThan(calmVariance));
+		}
+
+		[UnityTest]
+		public IEnumerator Whitecaps_From40Metres_AreBrokenUpInShadingOnly()
+		{
+			// The camera of the patch-boundary shot. Before: whitecaps from crest steepness alone; after: the threshold broken up
+			// by world-space noise. Displacement is unchanged (the shader mirror tests cover it), so only the foam may move.
+			yield return Look(-3000, -300, 40, -3000, -1300);
+			_material.SetFloat("_FoamBreakup", 0f);
+			yield return Sea(_windy);
+			var before = Capture();
+			Save(before, "sea-whitecaps-before.png");
+			_material.SetFloat("_FoamBreakup", 1f);
+			yield return null;
+			var after = Capture();
+			Save(after, "sea-whitecaps-after.png");
+
+			var rows = Height * 2 / 5;
+			var foamBefore = FoamFraction(before, 0, rows);
+			var foamAfter = FoamFraction(after, 0, rows);
+			var spreadBefore = FoamBlockSpread(before, rows);
+			var spreadAfter = FoamBlockSpread(after, rows);
+			Debug.Log($"Whitecaps from 40 m, lower {rows} rows: foam {foamBefore:P2} before, {foamAfter:P2} after; block-to-block spread (coefficient of variation along each row of 40 px blocks) {spreadBefore:F3} before, {spreadAfter:F3} after");
+			Assert.That(foamBefore, Is.GreaterThan(0.002), "there are whitecaps to break up");
+			Assert.That(foamAfter, Is.InRange(0.4 * foamBefore, 1.6 * foamBefore), "breaking up the pattern keeps about as much foam");
+			Assert.That(spreadAfter, Is.GreaterThan(1.25 * spreadBefore), "whitecaps vary from place to place instead of repeating");
+		}
+
+		[UnityTest]
+		public IEnumerator WakeOnCalmWater_FoamAstern_RestUnchanged()
+		{
+			// Calm air: no wind sea at all. An own ship has run north at 8 m/s for 70 s; the camera is 160 m astern, 120 m up.
+			const double hullNorth = -3000, hullEast = -500, speed = 8;
+			_simTime = 200;
+			var calm = new SyntheticSea(0) { Time = _simTime };
+			yield return Look(hullNorth - 160, hullEast, 120, hullNorth + 20, hullEast);
+			yield return Sea(calm);
+			Assert.That(_clipmap.Drawing, Is.False, "calm air and no wake: patches only");
+			var none = Capture();
+			Save(none, "sea-wake-calm-none.png");
+
+			var host = new GameObject("wakes");
+			host.transform.SetParent(_waterRoot.transform, false);
+			var wakes = host.AddComponent<WakeRenderer>();
+			wakes.Configure(null, 26, 8, 1.5);
+			for (var t = _simTime - 70; t <= _simTime + 1e-9; t += 0.25)
+			{
+				wakes.Render(t, true, hullNorth - speed * (_simTime - t), hullEast, speed, hullNorth - 160, hullEast);
+			}
+
+			Assert.That(wakes.Drawing, Is.True);
+			yield return Sea(calm);
+			Assert.That(_clipmap.Drawing, Is.True, "a wake on calm water turns the clipmap on");
+			var with = Capture();
+			Save(with, "sea-wake-calm.png");
+
+			// Classify each pixel by where its ray meets the still water: inside the Kelvin wedge astern (half angle 19.5 deg, plus
+			// 25 m for the hull and the wedge's soft edge), or outside it.
+			var origin = At(hullNorth, hullEast, 0);
+			var up = (At(hullNorth, hullEast, 1) - origin).normalized;
+			var north = (At(hullNorth + 100, hullEast, 0) - origin).normalized;
+			var east = (At(hullNorth, hullEast + 100, 0) - origin).normalized;
+			var plane = new Plane(up, origin);
+			var pa = with.GetPixels32();
+			var pb = none.GetPixels32();
+			int inside = 0, insideBrighter = 0, outside = 0, outsideChanged = 0;
+			for (var y = 0; y < Height; y += 2)
+			{
+				for (var x = 0; x < Width; x += 2)
+				{
+					var ray = _camera.ViewportPointToRay(new Vector3((x + 0.5f) / Width, (y + 0.5f) / Height, 0));
+					if (!plane.Raycast(ray, out var distance) || distance > 2000f)
+					{
+						continue;
+					}
+
+					var offset = ray.GetPoint(distance) - origin;
+					var behind = -Vector3.Dot(offset, north);
+					var lateral = Mathf.Abs(Vector3.Dot(offset, east));
+					var p = pa[y * Width + x];
+					var q = pb[y * Width + x];
+					var changed = Math.Abs(p.r - q.r) + Math.Abs(p.g - q.g) + Math.Abs(p.b - q.b) > 15;
+					if (behind > -15f && lateral <= Mathf.Tan(19.5f * Mathf.Deg2Rad) * Mathf.Max(behind, 0f) + 25f)
+					{
+						inside++;
+						if ((p.r - q.r) + (p.g - q.g) + (p.b - q.b) > 15) insideBrighter++;
+					}
+					else
+					{
+						outside++;
+						if (changed) outsideChanged++;
+					}
+				}
+			}
+
+			var brighter = (double)insideBrighter / Math.Max(1, inside);
+			var leaked = (double)outsideChanged / Math.Max(1, outside);
+			Debug.Log($"Wake on calm water: {inside} wedge pixels, {brighter:P2} brighter (foam); {outside} other water pixels, {leaked:P3} changed");
+			Assert.That(inside, Is.GreaterThan(5000), "the wedge is in frame");
+			Assert.That(outside, Is.GreaterThan(5000), "water outside the wedge is in frame");
+			Assert.That(brighter, Is.GreaterThan(0.02), "foam astern");
+			Assert.That(leaked, Is.LessThan(0.003), "the rest of the water looks as it did with patches only");
 		}
 
 		[UnityTest]
@@ -446,6 +575,103 @@ namespace FerrySim.World.Sea.Tests
 
 			var mean = sum / count;
 			return squares / count - mean * mean;
+		}
+
+		/// <summary>Logs a sea's significant height (4 standard deviations of the core's elevation) and the drawn components' bands.</summary>
+		private void LogSeaState(string what, FerrySim.Core.Contracts.ISeaSurface sea, ISeaComponentSource source)
+		{
+			double sum = 0, squares = 0;
+			var count = 0;
+			for (var t = 0; t < 8; t++)
+			{
+				for (var i = 0; i < 24; i++)
+				{
+					for (var j = 0; j < 24; j++)
+					{
+						var h = sea.Elevation(-2150 + 17.3 * i, -600 + 17.3 * j, _simTime + 37.1 * t);
+						sum += h;
+						squares += h * h;
+						count++;
+					}
+				}
+			}
+
+			var mean = sum / count;
+			var hs = 4 * Math.Sqrt(Math.Max(0, squares / count - mean * mean));
+			var table = new SeaComponentTable();
+			source.Fill(-2152, -600, table);
+			double shortVariance = 0, longVariance = 0, swellVariance = 0, steepness = 0;
+			for (var i = 0; i < table.Count; i++)
+			{
+				var wave = table.Wave(i);
+				var a = table.AmplitudeAt(i, -2152, -600) * table.EpochWeight(i);
+				var variance = a * a / 2;
+				if (wave.Wavelength <= 10.5) shortVariance += variance;
+				else if (wave.Wavelength <= 55.5) longVariance += variance;
+				else swellVariance += variance;
+				steepness = Math.Max(steepness, 2 * a * 2 * Math.PI / wave.Wavelength);
+			}
+
+			Debug.Log(string.Format(CultureInfo.InvariantCulture,
+				"{0}: Hs {1:F2} m (sampled); bands Hs short 3-10 m {2:F2}, long 15-55 m {3:F2}, swell {4:F2}; {5} components; steepest component H/L {6:F3}",
+				what, hs, 4 * Math.Sqrt(shortVariance), 4 * Math.Sqrt(longVariance), 4 * Math.Sqrt(swellVariance), table.Count, steepness / (2 * Math.PI)));
+		}
+
+		/// <summary>Fraction of pixels in rows [from, to) that are foam: bright and nearly grey.</summary>
+		private static double FoamFraction(Texture2D texture, int from, int to)
+		{
+			var pixels = texture.GetPixels32();
+			var foam = 0;
+			for (var y = from; y < to; y++)
+			{
+				for (var x = 0; x < Width; x++)
+				{
+					if (IsFoam(pixels[y * Width + x])) foam++;
+				}
+			}
+
+			return (double)foam / Math.Max(1, (to - from) * Width);
+		}
+
+		private static bool IsFoam(Color32 c) => Luminance(c) > 0.72 && Math.Max(c.r, Math.Max(c.g, c.b)) - Math.Min(c.r, Math.Min(c.g, c.b)) < 40;
+
+		/// <summary>
+		/// How much foam cover varies between 40 px blocks at the same distance: the coefficient of variation along each block row,
+		/// averaged over rows with foam. A regular lattice of whitecaps gives every block about the same cover.
+		/// </summary>
+		private static double FoamBlockSpread(Texture2D texture, int rows)
+		{
+			const int block = 40;
+			var pixels = texture.GetPixels32();
+			double total = 0;
+			var counted = 0;
+			var covers = new double[Width / block];
+			for (var y0 = 0; y0 + block <= rows; y0 += block)
+			{
+				double sum = 0, squares = 0;
+				for (var b = 0; b < covers.Length; b++)
+				{
+					var foam = 0;
+					for (var y = y0; y < y0 + block; y++)
+					{
+						for (var x = b * block; x < (b + 1) * block; x++)
+						{
+							if (IsFoam(pixels[y * Width + x])) foam++;
+						}
+					}
+
+					covers[b] = foam / (double)(block * block);
+					sum += covers[b];
+					squares += covers[b] * covers[b];
+				}
+
+				var mean = sum / covers.Length;
+				if (mean < 1e-4) continue;
+				total += Math.Sqrt(Math.Max(0, squares / covers.Length - mean * mean)) / mean;
+				counted++;
+			}
+
+			return counted == 0 ? 0 : total / counted;
 		}
 
 		private static double Luminance(Color32 c) => (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255.0;
