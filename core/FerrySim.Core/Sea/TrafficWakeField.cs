@@ -44,9 +44,10 @@ namespace FerrySim.Core.Sea
 	/// nearest segment changes on the inside of a turn, and a straight track's wake is unchanged.
 	/// </para>
 	/// <para>
-	/// Every member is a pure function of its arguments and the replay. The knots of the current window and a conservative reach
-	/// box per vessel are cached; a vessel is skipped only where its wake is provably zero, so the culled sum has the same bits
-	/// as the unculled one. The cache makes an instance unsafe to share between threads; use one instance per thread. Everything
+	/// Every member is a pure function of its arguments and the replay. Per knot window, a coarse box per vessel from its reports
+	/// alone, and the vessels whose box meets a square around the last query, are cached, so a query looks only at the wakes
+	/// that may reach it; the knots and a tighter reach box are cached per vessel and filled only for those. A vessel is skipped
+	/// only where its wake is provably zero, so the culled sum has the same bits as the unculled one. The cache makes an instance unsafe to share between threads; use one instance per thread. Everything
 	/// is allocated at construction; queries allocate nothing.
 	/// </para>
 	/// </summary>
@@ -78,6 +79,9 @@ namespace FerrySim.Core.Sea
 		// Slack on every reach box, m.
 		private const double ReachSlack = 1.0;
 
+		// Half the side of the square around a query within which the candidate vessels stay valid, m.
+		private const double QueryHalf = 200.0;
+
 		private readonly TrafficReplay _replay;
 		private readonly bool _cull;
 		private readonly bool[] _wakes;
@@ -85,9 +89,10 @@ namespace FerrySim.Core.Sea
 		private readonly double[] _size;
 		private readonly double[] _speedBound;
 
-		// The knot window: the pack time of its newest knot, each vessel's knots from it back (until the first absence), the
-		// chord length from the newest knot to each, and the box outside which the vessel's wake is zero for the whole window.
-		private double _window = double.NaN;
+		// Each vessel's knots for the window it was last needed in (the pack time of the newest knot): from it back until the
+		// first absence, the chord length from the newest knot to each, and the box outside which the vessel's wake is zero for
+		// the whole window. Filled only for vessels a query needs.
+		private readonly double[] _knotWindow;
 		private readonly int[] _knots;
 		private readonly double[] _knotNorth;
 		private readonly double[] _knotEast;
@@ -98,6 +103,18 @@ namespace FerrySim.Core.Sea
 		private readonly double[] _maxNorth;
 		private readonly double[] _minEast;
 		private readonly double[] _maxEast;
+
+		// Per window, for every vessel, a coarse box outside which its wake is zero, from its reports alone (no replay sampling);
+		// and the vessels whose coarse box meets the square around the last query, in vessel order.
+		private double _coarseWindow = double.NaN;
+		private readonly double[] _coarseMinNorth;
+		private readonly double[] _coarseMaxNorth;
+		private readonly double[] _coarseMinEast;
+		private readonly double[] _coarseMaxEast;
+		private readonly int[] _candidates;
+		private int _candidateCount;
+		private double _candidateWindow = double.NaN;
+		private double _queryMinNorth, _queryMaxNorth, _queryMinEast, _queryMaxEast;
 
 		// One vessel's polyline for the query in hand.
 		private readonly double[] _north = new double[TrackPoints];
@@ -132,6 +149,7 @@ namespace FerrySim.Core.Sea
 			_length = new double[count];
 			_size = new double[count];
 			_speedBound = new double[count];
+			_knotWindow = new double[count];
 			_knots = new int[count];
 			_knotNorth = new double[count * KnotCount];
 			_knotEast = new double[count * KnotCount];
@@ -142,6 +160,11 @@ namespace FerrySim.Core.Sea
 			_maxNorth = new double[count];
 			_minEast = new double[count];
 			_maxEast = new double[count];
+			_coarseMinNorth = new double[count];
+			_coarseMaxNorth = new double[count];
+			_coarseMinEast = new double[count];
+			_coarseMaxEast = new double[count];
+			_candidates = new int[count];
 			var any = false;
 			for (var v = 0; v < count; v++)
 			{
@@ -151,6 +174,7 @@ namespace FerrySim.Core.Sea
 				_size[v] = KelvinWake.SizeScale(hull.Length, hull.Beam, hull.Draft);
 				_speedBound[v] = vessel.Moving ? SpeedBound(pack.Reports, vessel) : 0.0;
 				_wakes[v] = v != removedVessel && vessel.Moving && vessel.Reports > 1 && _size[v] > 0 && _speedBound[v] >= KelvinWake.SpeedCutoff;
+				_knotWindow[v] = double.NaN;
 				any |= _wakes[v];
 			}
 
@@ -190,6 +214,12 @@ namespace FerrySim.Core.Sea
 		/// <summary>The vessel's <see cref="KelvinWake.SizeScale"/>, m.</summary>
 		public double SizeScale(int vessel) => _size[vessel];
 
+		/// <summary>
+		/// Vessels the last <see cref="Elevation"/> or <see cref="SampleHull"/> looked at: those whose wake may reach the point by
+		/// their reports this knot window (every vessel when not culling). A measure of cost, for tests and profiling.
+		/// </summary>
+		public int LastVesselsVisited { get; private set; }
+
 		public double Elevation(double north, double east, double time)
 		{
 			var packTime = time + EpochOffset;
@@ -198,11 +228,13 @@ namespace FerrySim.Core.Sea
 				return 0.0;
 			}
 
-			Prepare(packTime);
+			var window = KnotTime(packTime);
+			var count = Visit(window, north, east, 0.0);
 			var sum = 0.0;
-			for (var v = 0; v < _knots.Length; v++)
+			for (var i = 0; i < count; i++)
 			{
-				if (_knots[v] == 0 || (_cull && Outside(v, north, east, 0.0)) || !Polyline(v, packTime, out var points))
+				var v = _cull ? _candidates[i] : i;
+				if (!Ready(v, window) || (_cull && Outside(v, north, east, 0.0)) || !Polyline(v, packTime, window, out var points))
 				{
 					continue;
 				}
@@ -241,11 +273,13 @@ namespace FerrySim.Core.Sea
 			var portEast = east - halfBeam * cos;
 			var reach = Math.Max(halfLength, halfBeam);
 
-			Prepare(packTime);
+			var window = KnotTime(packTime);
+			var count = Visit(window, north, east, reach);
 			double centre = 0.0, bow = 0.0, stern = 0.0, starboard = 0.0, port = 0.0;
-			for (var v = 0; v < _knots.Length; v++)
+			for (var i = 0; i < count; i++)
 			{
-				if (_knots[v] == 0 || (_cull && Outside(v, north, east, reach)) || !Polyline(v, packTime, out var points))
+				var v = _cull ? _candidates[i] : i;
+				if (!Ready(v, window) || (_cull && Outside(v, north, east, reach)) || !Polyline(v, packTime, window, out var points))
 				{
 					continue;
 				}
@@ -313,74 +347,195 @@ namespace FerrySim.Core.Sea
 		}
 
 		/// <summary>
-		/// Fills the knot window holding <paramref name="packTime"/>, when it is not the cached one. When the window moves on by
-		/// one knot, as it does at every 4 s of a run, the knots shift by one and only the newest is sampled; the chord sums are
-		/// redone in the same order as a full fill, so both ways give the same bits.
+		/// The vessels to look at for a query at (<paramref name="north"/>, <paramref name="east"/>) with stencil reach
+		/// <paramref name="reach"/> in knot window <paramref name="window"/>: when culling, those whose coarse box meets a square
+		/// around the point, in vessel order (kept while later queries stay inside the square in the same window), else all of them.
+		/// Every vessel left out has a zero wake at the query's points, so the sum keeps its bits.
 		/// </summary>
-		private void Prepare(double packTime)
+		private int Visit(double window, double north, double east, double reach)
 		{
-			var window = KnotTime(packTime);
-			if (window == _window)
+			if (!_cull)
 			{
-				return;
+				LastVesselsVisited = _wakes.Length;
+				return _wakes.Length;
 			}
 
-			var shift = window == _window + KnotSeconds;
-			_window = window;
-			for (var v = 0; v < _knots.Length; v++)
+			if (!(window == _candidateWindow && north - reach >= _queryMinNorth && north + reach <= _queryMaxNorth &&
+				east - reach >= _queryMinEast && east + reach <= _queryMaxEast))
 			{
-				if (!_wakes[v])
+				if (window != _coarseWindow)
+				{
+					for (var v = 0; v < _wakes.Length; v++)
+					{
+						if (_wakes[v])
+						{
+							Coarse(v, window);
+						}
+					}
+
+					_coarseWindow = window;
+				}
+
+				var half = QueryHalf + reach;
+				_queryMinNorth = north - half;
+				_queryMaxNorth = north + half;
+				_queryMinEast = east - half;
+				_queryMaxEast = east + half;
+				_candidateCount = 0;
+				for (var v = 0; v < _wakes.Length; v++)
+				{
+					if (_wakes[v] && _coarseMinNorth[v] <= _queryMaxNorth && _coarseMaxNorth[v] >= _queryMinNorth &&
+						_coarseMinEast[v] <= _queryMaxEast && _coarseMaxEast[v] >= _queryMinEast)
+					{
+						_candidates[_candidateCount++] = v;
+					}
+				}
+
+				_candidateWindow = window;
+			}
+
+			LastVesselsVisited = _candidateCount;
+			return _candidateCount;
+		}
+
+		/// <summary>
+		/// Vessel <paramref name="v"/>'s coarse box for knot window <paramref name="window"/>, from its reports alone. Its wake
+		/// there comes from positions at pack times from the oldest knot (window − 60 s) to the latest query time (window + 4 s).
+		/// The vessel is present only between two reports of a segment or at a lone report's time, and within an interval it is
+		/// never farther than its speed bound times the time from either end; so every such position lies in the box of the
+		/// reports of the intervals meeting that span, each grown by the nearer end's reach. The wake reaches no farther from them
+		/// than the wedge of a track that long (speed bound × 64 s) plus its edge and the seam width (see <see cref="Bound"/>).
+		/// </summary>
+		private void Coarse(int v, double window)
+		{
+			var r = _replay.Pack.Reports;
+			var vessel = _replay.Pack.Vessels[v];
+			var first = vessel.FirstReport;
+			var end = first + vessel.Reports;
+			var from = window - (KnotCount - 1) * KnotSeconds;
+			var to = window + KnotSeconds;
+			var speed = _speedBound[v];
+			double minNorth = double.PositiveInfinity, maxNorth = double.NegativeInfinity;
+			double minEast = double.PositiveInfinity, maxEast = double.NegativeInfinity;
+
+			// The last report at or before the span's start (or the first report).
+			var low = first;
+			var high = end - 1;
+			while (low < high)
+			{
+				var middle = (low + high + 1) >> 1;
+				if (r.T[middle] <= from)
+				{
+					low = middle;
+				}
+				else
+				{
+					high = middle - 1;
+				}
+			}
+
+			for (var i = low; i < end && r.T[i] <= to; i++)
+			{
+				double grow;
+				int other;
+				if (i + 1 < end && r.SegmentIndex[i + 1] == r.SegmentIndex[i] && r.T[i + 1] >= from)
+				{
+					var start = Math.Max(from, r.T[i]);
+					var stop = Math.Min(to, r.T[i + 1]);
+					grow = speed * Math.Max(0.0, Math.Min(stop - r.T[i], r.T[i + 1] - start));
+					other = i + 1;
+				}
+				else if (r.T[i] >= from)
+				{
+					grow = 0.0;
+					other = i;
+				}
+				else
 				{
 					continue;
 				}
 
-				var first = v * KnotCount;
-				var n = 0;
-				if (shift)
+				minNorth = Math.Min(minNorth, Math.Min(r.N[i], r.N[other]) - grow);
+				maxNorth = Math.Max(maxNorth, Math.Max(r.N[i], r.N[other]) + grow);
+				minEast = Math.Min(minEast, Math.Min(r.E[i], r.E[other]) - grow);
+				maxEast = Math.Max(maxEast, Math.Max(r.E[i], r.E[other]) + grow);
+			}
+
+			var margin = (speed * (KnotCount * KnotSeconds) + SeamWidth) * KelvinWake.TanOuter + KelvinWake.EdgeMinimum + 2 * SeamWidth + ReachSlack;
+			_coarseMinNorth[v] = minNorth - margin;
+			_coarseMaxNorth[v] = maxNorth + margin;
+			_coarseMinEast[v] = minEast - margin;
+			_coarseMaxEast[v] = maxEast + margin;
+		}
+
+		/// <summary>
+		/// Brings vessel <paramref name="v"/>'s knots to <paramref name="window"/> if they are not there; false when it has none
+		/// (it makes no wake, or is absent at the newest knot). When the window has moved on by one knot since the vessel was last
+		/// needed, as it does at every 4 s of a run, the knots shift by one and only the newest is sampled; the chord sums are
+		/// redone in the same order as a full fill, so both ways give the same bits.
+		/// </summary>
+		private bool Ready(int v, double window)
+		{
+			if (!_wakes[v])
+			{
+				return false;
+			}
+
+			if (_knotWindow[v] == window)
+			{
+				return _knots[v] > 0;
+			}
+
+			var shift = window == _knotWindow[v] + KnotSeconds;
+			_knotWindow[v] = window;
+			var first = v * KnotCount;
+			var n = 0;
+			if (shift)
+			{
+				if (_replay.TrySample(v, window, out var knot))
 				{
-					if (_replay.TrySample(v, window, out var knot))
+					var kept = Math.Min(_knots[v], KnotCount - 1);
+					if (kept > 0)
 					{
-						var kept = Math.Min(_knots[v], KnotCount - 1);
-						if (kept > 0)
-						{
-							Array.Copy(_knotNorth, first, _knotNorth, first + 1, kept);
-							Array.Copy(_knotEast, first, _knotEast, first + 1, kept);
-							Array.Copy(_knotSpeed, first, _knotSpeed, first + 1, kept);
-							Array.Copy(_knotStep, first, _knotStep, first + 1, kept);
-							_knotStep[first + 1] = Distance(knot.North, knot.East, _knotNorth[first + 1], _knotEast[first + 1]);
-						}
-
-						_knotNorth[first] = knot.North;
-						_knotEast[first] = knot.East;
-						_knotSpeed[first] = knot.SpeedOverGround;
-						_knotStep[first] = 0.0;
-						n = kept + 1;
+						Array.Copy(_knotNorth, first, _knotNorth, first + 1, kept);
+						Array.Copy(_knotEast, first, _knotEast, first + 1, kept);
+						Array.Copy(_knotSpeed, first, _knotSpeed, first + 1, kept);
+						Array.Copy(_knotStep, first, _knotStep, first + 1, kept);
+						_knotStep[first + 1] = Distance(knot.North, knot.East, _knotNorth[first + 1], _knotEast[first + 1]);
 					}
-				}
-				else
-				{
-					for (var j = 0; j < KnotCount; j++)
-					{
-						if (!_replay.TrySample(v, window - j * KnotSeconds, out var knot))
-						{
-							break;
-						}
 
-						var i = first + j;
-						_knotStep[i] = j > 0 ? Distance(_knotNorth[i - 1], _knotEast[i - 1], knot.North, knot.East) : 0.0;
-						_knotNorth[i] = knot.North;
-						_knotEast[i] = knot.East;
-						_knotSpeed[i] = knot.SpeedOverGround;
-						n++;
-					}
-				}
-
-				_knots[v] = n;
-				if (n > 0)
-				{
-					Bound(v, first, n);
+					_knotNorth[first] = knot.North;
+					_knotEast[first] = knot.East;
+					_knotSpeed[first] = knot.SpeedOverGround;
+					_knotStep[first] = 0.0;
+					n = kept + 1;
 				}
 			}
+			else
+			{
+				for (var j = 0; j < KnotCount; j++)
+				{
+					if (!_replay.TrySample(v, window - j * KnotSeconds, out var knot))
+					{
+						break;
+					}
+
+					var i = first + j;
+					_knotStep[i] = j > 0 ? Distance(_knotNorth[i - 1], _knotEast[i - 1], knot.North, knot.East) : 0.0;
+					_knotNorth[i] = knot.North;
+					_knotEast[i] = knot.East;
+					_knotSpeed[i] = knot.SpeedOverGround;
+					n++;
+				}
+			}
+
+			_knots[v] = n;
+			if (n > 0)
+			{
+				Bound(v, first, n);
+			}
+
+			return n > 0;
 		}
 
 		/// <summary>
@@ -416,7 +571,7 @@ namespace FerrySim.Core.Sea
 			north < _minNorth[v] - reach || north > _maxNorth[v] + reach || east < _minEast[v] - reach || east > _maxEast[v] + reach;
 
 		/// <summary>Builds vessel <paramref name="v"/>'s polyline at <paramref name="packTime"/>; false when it has no segment.</summary>
-		private bool Polyline(int v, double packTime, out int points)
+		private bool Polyline(int v, double packTime, double window, out int points)
 		{
 			points = 0;
 			if (!_replay.TrySample(v, packTime, out var head))
@@ -437,7 +592,7 @@ namespace FerrySim.Core.Sea
 				var i = first + j;
 				_north[j + 1] = _knotNorth[i];
 				_east[j + 1] = _knotEast[i];
-				_age[j + 1] = packTime - (_window - j * KnotSeconds);
+				_age[j + 1] = packTime - (window - j * KnotSeconds);
 				_speed[j + 1] = _knotSpeed[i];
 				_along[j + 1] = chord + _knotAlong[i];
 			}
