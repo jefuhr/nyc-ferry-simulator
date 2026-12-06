@@ -105,7 +105,7 @@ namespace FerrySim.World.HarborNavigation.Tests
 						Assert.That(error, Is.LessThan(.01), objects[i].name + " sample " + j + " at " + stop.Id);
 					}
 				}
-				TestContext.WriteLine("24 landing origins; 285 independent aid positions and " + objects.Count + " static object/lamp/signal frames x 3 points per origin; worst_m=" + worst.ToString("R", CultureInfo.InvariantCulture));
+				TestContext.WriteLine("25 landing origins; 437 independent aid positions and " + objects.Count + " static object/lamp/signal frames x 3 points per origin; worst_m=" + worst.ToString("R", CultureInfo.InvariantCulture));
 			}
 			finally { UnityEngine.Object.DestroyImmediate(root); }
 		}

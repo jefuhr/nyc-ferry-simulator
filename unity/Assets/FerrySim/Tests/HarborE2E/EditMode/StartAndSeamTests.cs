@@ -29,7 +29,7 @@ namespace FerrySim.HarborE2E.Tests
 			var vessels = new List<KeyValuePair<string, VesselParameters>>();
 			foreach (var hull in new[] { "t-class", "k-class" }) vessels.Add(new KeyValuePair<string,VesselParameters>("vessels/" + hull + ".json", VesselParametersJson.Load(Path.Combine(Root, "vessels/" + hull + ".json"))));
 			var catalog = new HarborScenarioCatalog(geometry, vessels, packs, trafficPacks: new TrafficPacks(Path.Combine(Root,"data/processed")), depths: new SharedDepthEnvironments(packs));
-			Assert.That(catalog.Landings.Count, Is.EqualTo(24));
+			Assert.That(catalog.Landings.Count, Is.EqualTo(25));
 			var rows = new JArray();
 			var invalid = new List<string>();
 			foreach (var date in new[] { "2024-10-07", "2025-01-13", "2025-04-14", "2025-07-16" })

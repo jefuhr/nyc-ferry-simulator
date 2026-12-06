@@ -214,7 +214,7 @@ namespace FerrySim.Core.Tests.World
 		public void RealExport_CountsParityAndNormals()
 		{
 			var pack = HarborRuntimePackJson.Load(Path.Combine(RepoPaths.Root, "data/processed/harbor/runtime"));
-			Assert.That(new[] { pack.Stops.Count, pack.Stops.Sum(s => s.Berths.Count), pack.Barges.Count, pack.Aids.Count, pack.Bridges.Count, pack.Bridges.Sum(b => b.Spans.Count), pack.Footprints.Count }, Is.EqualTo(new[] { 24, 26, 28, 287, 148, 193, 5572 }));
+			Assert.That(new[] { pack.Stops.Count, pack.Stops.Sum(s => s.Berths.Count), pack.Barges.Count, pack.Aids.Count, pack.Bridges.Count, pack.Bridges.Sum(b => b.Spans.Count), pack.Footprints.Count }, Is.EqualTo(new[] { 25, 37, 29, 445, 171, 227, 8364 }));
 			AssertVectors(pack, "harbor");
 			AssertRingNormals(pack);
 			TestContext.Out.WriteLine("Runtime DIGEST " + pack.Digest);

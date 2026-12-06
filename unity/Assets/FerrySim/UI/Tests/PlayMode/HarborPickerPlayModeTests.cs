@@ -11,7 +11,7 @@ using Object = UnityEngine.Object;
 namespace FerrySim.UI.Tests.PlayMode
 {
 	/// <summary>
-	/// The picker as rendered on the harbor's catalog shape (24 landings with notes, three berths at Pier 11, refused
+	/// The picker as rendered on the harbor's catalog shape (25 landings with notes, three berths at Pier 11, refused
 	/// landings), at the 1280x720 minimum and at 1440p, by day and by night. Failure modes guarded: the taller list, the
 	/// search box or the note line pushing the picker into the panel or the HUD; the selected landing scrolled out of view
 	/// after a selection or a filter; a long name spilling out of its row or the picker; typing in the search box not
@@ -22,8 +22,8 @@ namespace FerrySim.UI.Tests.PlayMode
 	/// </summary>
 	public class HarborPickerPlayModeTests
 	{
-		private const int EastNinety = 15;
-		private const int StGeorge = 21;
+		private const int EastNinety = 16;
+		private const int StGeorge = 22;
 		private const int Pier11 = 10;
 
 		private UITestRig _rig;
@@ -127,14 +127,14 @@ namespace FerrySim.UI.Tests.PlayMode
 			yield return UITestRig.Frames();
 			_rig.View.PickerVisible = true;
 			var picker = _rig.View.Picker;
-			picker.Landings.SelectedIndex = 24;
+			picker.Landings.SelectedIndex = 25;
 			yield return UITestRig.Frames();
 			Assert.That(picker.Berths.Count, Is.EqualTo(2));
 			Assert.That(_rig.View.PanelVisible, Is.True);
 			Assert.That(picker.worldBound.yMax, Is.LessThanOrEqualTo(_rig.View.Panel.worldBound.yMin + 0.5f), $"the picker {picker.worldBound} reaches into the panel");
 			Assert.That(Contains(_rig.View.worldBound, picker.worldBound), Is.True, "the picker fits the 1280x720 design");
 			var list = picker.Landings.worldBound;
-			var option = picker.Landings.Option(24);
+			var option = picker.Landings.Option(25);
 			Assert.That(option.worldBound.xMax, Is.LessThanOrEqualTo(list.xMax + 0.5f), $"the long name's row {option.worldBound} spills out of the list {list}");
 			foreach (var child in option.Children())
 			{
@@ -189,7 +189,7 @@ namespace FerrySim.UI.Tests.PlayMode
 			_rig.View.PickerVisible = true;
 			yield return UITestRig.Frames();
 			Assert.That(_rig.View.Picker.Search.value, Is.Empty, "opened again, the search is clear");
-			Assert.That(_rig.View.Picker.Landings.VisibleCount, Is.EqualTo(24));
+			Assert.That(_rig.View.Picker.Landings.VisibleCount, Is.EqualTo(25));
 			Assert.That(_rig.View.Picker.Choice.StopId, Is.EqualTo("87"), "and the choice is remembered by id");
 		}
 

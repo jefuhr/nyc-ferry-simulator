@@ -6,7 +6,7 @@ using UnityEngine.UIElements;
 namespace FerrySim.UI.Tests.EditMode
 {
 	/// <summary>
-	/// The picker on the harbor's catalog shape (<see cref="FakeScenarioCatalog.Harbor"/>): 24 landings with notes, a
+	/// The picker on the harbor's catalog shape (<see cref="FakeScenarioCatalog.Harbor"/>): 25 landings with notes, a
 	/// landing with three berths, days with station-blend currents, and landings the catalog refuses. Failure modes
 	/// guarded: the search re-sorting or dropping landings, changing a stable id, leaving the selection on a hidden
 	/// landing when a match is shown, or losing the choice when it is cleared; a search with no match clearing the choice
@@ -17,8 +17,8 @@ namespace FerrySim.UI.Tests.EditMode
 	/// </summary>
 	public class HarborPickerTests
 	{
-		private const int EastNinety = 15;
-		private const int StGeorge = 21;
+		private const int EastNinety = 16;
+		private const int StGeorge = 22;
 		private const int Pier11 = 10;
 
 		[SetUp]
@@ -39,11 +39,12 @@ namespace FerrySim.UI.Tests.EditMode
 		{
 			var catalog = FakeScenarioCatalog.Harbor();
 			var picker = Bound(catalog);
-			Assert.That(picker.Landings.Count, Is.EqualTo(24));
+			Assert.That(picker.Landings.Count, Is.EqualTo(25));
 			Assert.That(picker.Landings.OptionText(0), Is.EqualTo("Hunters Point South"));
 			Assert.That(picker.Landings.OptionText(Pier11), Is.EqualTo("Wall St/Pier 11"));
+			Assert.That(picker.Landings.OptionText(Pier11 + 1), Is.EqualTo("Rockaway"));
 			Assert.That(picker.Landings.OptionText(EastNinety), Is.EqualTo("East 90th St"));
-			Assert.That(picker.Landings.OptionText(23), Is.EqualTo("Ferry Point Park"));
+			Assert.That(picker.Landings.OptionText(24), Is.EqualTo("Ferry Point Park"));
 			Assert.That(picker.Landings.OptionNote(EastNinety), Is.EqualTo("Waiting for a crew answer on the landing side"), "the crew question shows in the row");
 			Assert.That(picker.Landings.OptionNote(0), Is.EqualTo(catalog.Landings[0].Note));
 			Assert.That(picker.Landings.Option(EastNinety).ClassListContains("fs-option-noted"), Is.True);
@@ -67,9 +68,9 @@ namespace FerrySim.UI.Tests.EditMode
 			Assert.That(picker.Berths.Count, Is.EqualTo(3), "the berths follow the landing");
 
 			picker.SetSearch(string.Empty);
-			Assert.That(picker.Landings.VisibleCount, Is.EqualTo(24), "every landing is back");
+			Assert.That(picker.Landings.VisibleCount, Is.EqualTo(25), "every landing is back");
 			Assert.That(picker.Landings.SelectedIndex, Is.EqualTo(Pier11), "and the choice stays");
-			Assert.That(picker.Landings.Count, Is.EqualTo(24), "nothing was dropped or re-sorted");
+			Assert.That(picker.Landings.Count, Is.EqualTo(25), "nothing was dropped or re-sorted");
 			Assert.That(picker.Landings.OptionText(0), Is.EqualTo("Hunters Point South"));
 
 			picker.SetSearch("  PIER ");
@@ -100,11 +101,11 @@ namespace FerrySim.UI.Tests.EditMode
 			picker.Landings.Step(1);
 			Assert.That(picker.Landings.SelectedIndex, Is.EqualTo(Pier11));
 			picker.Landings.Step(1);
-			Assert.That(picker.Landings.SelectedIndex, Is.EqualTo(13), "Gov. Island/Yankee Pier");
+			Assert.That(picker.Landings.SelectedIndex, Is.EqualTo(14), "Gov. Island/Yankee Pier");
 			picker.Landings.Step(5);
-			Assert.That(picker.Landings.SelectedIndex, Is.EqualTo(22), "Midtown West 39th St-Pier 79, the last match, clamped");
+			Assert.That(picker.Landings.SelectedIndex, Is.EqualTo(23), "Midtown West 39th St-Pier 79, the last match, clamped");
 			picker.Landings.Step(-1);
-			Assert.That(picker.Landings.SelectedIndex, Is.EqualTo(13));
+			Assert.That(picker.Landings.SelectedIndex, Is.EqualTo(14));
 			picker.Landings.Step(-10);
 			Assert.That(picker.Landings.SelectedIndex, Is.EqualTo(2));
 		}
@@ -149,6 +150,28 @@ namespace FerrySim.UI.Tests.EditMode
 		}
 
 		[Test]
+		public void RockawayBerths_AreIndividuallySelectableAndARefusalDoesNotSubstituteAnotherBerth()
+		{
+			var catalog = FakeScenarioCatalog.Harbor();
+			var picker = Bound(catalog);
+			picker.SetSearch("Rockaway");
+			Assert.That(picker.Landings.VisibleCount, Is.EqualTo(1));
+			Assert.That(picker.Choice.StopId, Is.EqualTo("88"));
+			Assert.That(picker.Berths.Count, Is.EqualTo(2));
+			Assert.That(picker.Berths.OptionText(0), Is.EqualTo("North"));
+			Assert.That(picker.Berths.OptionText(1), Is.EqualTo("South"));
+			picker.Berths.SelectedIndex = 1;
+			var south = picker.Choice.BerthId;
+			catalog.RefusedBerths[south] = "the test audit refuses it";
+			Assert.That(picker.TryStartRun(), Is.False);
+			Assert.That(picker.Problem, Is.EqualTo("Rockaway, South: the test audit refuses it."));
+			Assert.That(picker.Choice.BerthId, Is.EqualTo(south));
+			picker.Berths.SelectedIndex = 0;
+			Assert.That(picker.TryStartRun(), Is.True, picker.Problem);
+			Assert.That(catalog.LastStartedChoice?.BerthId, Is.EqualTo(picker.Choice.BerthId));
+		}
+
+		[Test]
 		public void TheSummary_NamesTheDaysCurrentMethod()
 		{
 			var picker = Bound(FakeScenarioCatalog.Harbor());
@@ -167,7 +190,7 @@ namespace FerrySim.UI.Tests.EditMode
 			Assert.That(picker.Choice.StopId, Is.EqualTo("137"));
 			picker.Bind(catalog, catalog);
 			Assert.That(picker.Search.value, Is.Empty);
-			Assert.That(picker.Landings.VisibleCount, Is.EqualTo(24));
+			Assert.That(picker.Landings.VisibleCount, Is.EqualTo(25));
 			Assert.That(picker.Choice.StopId, Is.EqualTo("137"), "restored from the session by id");
 			var other = Bound(catalog);
 			Assert.That(other.Choice.StopId, Is.EqualTo("137"), "a new picker in the session too");

@@ -29,7 +29,7 @@
 			"source": "Estimated travel of an elastomeric barge fender before it bottoms out, 0.25 m, as in the core's contact report. Not a landing survey.",
 			"confidence": "estimated"
 		},
-		"note": "One estimate for every landing until crew or a survey give fender type, size and condition per landing (docs/reference-capture-kit.md)."
+		"note": "One estimate for every landing until crew or a survey give fender type, size and condition per landing (docs/reference-capture-kit.md). Rockaway (88) uses the same default estimated barge fender through the existing segment-kind rules; no site-specific override."
 	},
 	"landings": {},
 	"kinds": {
