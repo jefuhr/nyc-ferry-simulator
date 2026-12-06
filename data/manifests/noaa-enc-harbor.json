@@ -34,6 +34,13 @@
 			"size_bytes": 355074
 		},
 		{
+			"name": "US5NY1BG.zip",
+			"url": "https://www.charts.noaa.gov/ENCs/US5NY1BG.zip",
+			"retrieved_utc": "2026-12-06T17:42:14Z",
+			"sha256": "e1afc3e6bf3bdf3fa7619bf4a0064c86373342a1756eb9ad262346c809e1a3a7",
+			"size_bytes": 357745
+		},
+		{
 			"name": "US5NY1CE.zip",
 			"url": "https://www.charts.noaa.gov/ENCs/US5NY1CE.zip",
 			"retrieved_utc": "2026-10-25T03:08:07Z",
@@ -60,6 +67,55 @@
 			"retrieved_utc": "2026-10-25T03:08:08Z",
 			"sha256": "267de61b7d88378dd78b66b471896e0da98e46586e9aa4b811f7cc7d11401984",
 			"size_bytes": 153584
+		},
+		{
+			"name": "US5NY1DG.zip",
+			"url": "https://www.charts.noaa.gov/ENCs/US5NY1DG.zip",
+			"retrieved_utc": "2026-12-06T17:42:14Z",
+			"sha256": "2b1e743ad4205ee89d6b5ef996c5573bd56d31e443e70c073ac20cb8c668d285",
+			"size_bytes": 65097
+		},
+		{
+			"name": "US5NYCBE.zip",
+			"url": "https://www.charts.noaa.gov/ENCs/US5NYCBE.zip",
+			"retrieved_utc": "2026-12-06T17:42:15Z",
+			"sha256": "5a84d9a81dc6978606d78e5db392936b6eee43479d01400a3ce8fda28ed36468",
+			"size_bytes": 120954
+		},
+		{
+			"name": "US5NYCBF.zip",
+			"url": "https://www.charts.noaa.gov/ENCs/US5NYCBF.zip",
+			"retrieved_utc": "2026-12-06T17:42:15Z",
+			"sha256": "5320561716de530ca7c86c9f0bfa9b9bd07059125068a062a513ebbfd470d218",
+			"size_bytes": 104664
+		},
+		{
+			"name": "US5NYCBG.zip",
+			"url": "https://www.charts.noaa.gov/ENCs/US5NYCBG.zip",
+			"retrieved_utc": "2026-12-06T17:42:15Z",
+			"sha256": "59f4f7030890b651ddbfc91efe319cf348dfd3d382aa1f67a252a6ca740e7d55",
+			"size_bytes": 178726
+		},
+		{
+			"name": "US5NYCBH.zip",
+			"url": "https://www.charts.noaa.gov/ENCs/US5NYCBH.zip",
+			"retrieved_utc": "2026-12-06T17:42:15Z",
+			"sha256": "38f87d9a71a9d9d354d983381e6f197597e8c96dfa64dbd1f99767fb95d884e2",
+			"size_bytes": 147952
+		},
+		{
+			"name": "US5NYCBI.zip",
+			"url": "https://www.charts.noaa.gov/ENCs/US5NYCBI.zip",
+			"retrieved_utc": "2026-12-06T17:42:15Z",
+			"sha256": "872083985a17fb8e1c499b194b6ccb156c13d2bd355d51e131dec39ffe8e6e02",
+			"size_bytes": 43256
+		},
+		{
+			"name": "US5NYCBJ.zip",
+			"url": "https://www.charts.noaa.gov/ENCs/US5NYCBJ.zip",
+			"retrieved_utc": "2026-12-06T17:42:15Z",
+			"sha256": "02a45857326fdb89849e30a5031b3960b5942eaa2317961b73a8ccd710c2d4c7",
+			"size_bytes": 32617
 		},
 		{
 			"name": "US5NYCCE.zip",
@@ -144,6 +200,13 @@
 			"retrieved_utc": "2026-10-25T03:08:12Z",
 			"sha256": "9f1da8fc40ee3432ed404e9a23f170a9f81ce5b4a286d441676f51c3e6a195c4",
 			"size_bytes": 163005
+		},
+		{
+			"name": "US5NYCFJ.zip",
+			"url": "https://www.charts.noaa.gov/ENCs/US5NYCFJ.zip",
+			"retrieved_utc": "2026-12-06T17:42:15Z",
+			"sha256": "f888632246dd28c5048b81d84417b805f1ded01bcb1f2d3d26b75960e4b4686d",
+			"size_bytes": 280351
 		}
 	]
 }
