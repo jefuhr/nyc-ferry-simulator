@@ -266,7 +266,12 @@ namespace FerrySim.Sim
 			var traffic = settings.CreateTraffic(trafficPacks ?? ScenarioTraffic.DefaultPacks);
 			var trafficMs = ElapsedMilliseconds(phase);
 			var field = LoadHarborSea(runtimeFolder, runtime, out var seaDigest);
-			var environment = RunEnvironment.ForPack(day, settings.StartUtc, dayFolder, field, seaDigest);
+			// A missing sea pack keeps the entire run calm, including wake excitation. With a
+			// sea pack, use the exact prepared traffic identity on both independent sides.
+			var wakeTraffic = field != null ? traffic : null;
+			var environment = RunEnvironment.ForPack(day, settings.StartUtc, dayFolder, field, seaDigest,
+				wakeTraffic != null ? TrafficWakeField.ForRun(wakeTraffic) : null,
+				wakeTraffic != null ? TrafficWakeField.ForRun(wakeTraffic) : null);
 			var timing = new HarborStartTimings(loadedDepth ? _harborDepth.Timings : default, dayTimings, runtimeMs, contactMs, trafficMs, ElapsedMilliseconds(started));
 			return new PreparedHarborStart(environment, runtime, contacts, traffic, runtimeFolder, timing);
 		}

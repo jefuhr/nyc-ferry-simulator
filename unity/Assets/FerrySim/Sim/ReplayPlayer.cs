@@ -513,14 +513,14 @@ namespace FerrySim.Sim
 				}
 			}
 
-			if (!RunEnvironment.TryForRecording(run, pack, packs, out var environment, out var recordedEnvironment, out var replayedEnvironment))
-			{
-				return new ReplayResult(0, run.Rows.Count, 0, recordedEnvironment, replayedEnvironment);
-			}
-
 			if (!RecordedTraffic.TryForRecording(run, traffic, trafficPacks, out var trafficRun, out var recordedTraffic, out var replayedTraffic))
 			{
 				return new ReplayResult(0, run.Rows.Count, 0, recordedTraffic, replayedTraffic);
+			}
+
+			if (!RunEnvironment.TryForRecording(run, pack, packs, out var environment, out var recordedEnvironment, out var replayedEnvironment, trafficRun))
+			{
+				return new ReplayResult(0, run.Rows.Count, 0, recordedEnvironment, replayedEnvironment);
 			}
 
 			var simulation = factory.Create(parameters, environment.StartRun(), geometry, run.InitialState);

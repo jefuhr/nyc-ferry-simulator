@@ -9373,6 +9373,7 @@ MonoBehaviour:
   landingSurfaces: {fileID: 4900000, guid: bd690f5be67e14dca9dae6f5acebf72e, type: 3}
   landingAudit: {fileID: 4900000, guid: d83a18f9945734c96b6ecdaf5f23cc55, type: 3}
   waterMaterial: {fileID: 2100000, guid: 4a00a37b76cb14281bd0795f087cce6d, type: 2}
+  wakeShader: {fileID: 4800000, guid: ae0851fcf1744873bffce51010a3966b, type: 3}
   wheelhouseUI: {fileID: 1541233486137659861}
 --- !u!4 &6223230632730745496
 Transform:
