@@ -64,7 +64,7 @@ namespace FerrySim.World.Sea
 		/// <summary>The shader's <c>SeaFade</c>: 1 inside the fade start, 0 from the fade end out.</summary>
 		public static float Fade(SeaShaderState state, float chebyshev) => 1f - SmoothStep(state.Params.y, state.Params.z, chebyshev);
 
-		/// <summary>The shader's <c>SeaLod</c>: components shorter than three footprints fade out, two or fewer are gone.</summary>
+		/// <summary>The shader's <c>SeaLod</c>: components shorter than four footprints fade out, two or fewer are gone.</summary>
 		public static float Lod(Vector4 wave, float footprint)
 		{
 			if (footprint <= 0f)
@@ -74,7 +74,7 @@ namespace FerrySim.World.Sea
 
 			var k = Mathf.Sqrt(wave.x * wave.x + wave.y * wave.y);
 			var wavelength = 6.2831853f / k;
-			return SmoothStep(2f, 3f, wavelength / footprint);
+			return SmoothStep(2f, 4f, wavelength / footprint);
 		}
 
 		/// <summary>The shader's <c>SeaStillHeight</c>: bilinear still-water ellipsoidal height, clamped to the grid.</summary>

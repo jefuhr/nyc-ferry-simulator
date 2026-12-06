@@ -141,8 +141,8 @@ namespace FerrySim.World.Sea.Tests
 		{
 			var wave = new Vector4((float)(2 * Math.PI / 12.0), 0, 0, 1);
 			Assert.That(SeaSurfaceEvaluator.Lod(wave, 0f), Is.EqualTo(1f), "no filter when the footprint is zero");
-			Assert.That(SeaSurfaceEvaluator.Lod(wave, 4f), Is.EqualTo(1f).Within(1e-5), "three vertex spacings per wavelength draw fully");
-			Assert.That(SeaSurfaceEvaluator.Lod(wave, 5f), Is.InRange(0.01f, 0.99f), "in between, it fades");
+			Assert.That(SeaSurfaceEvaluator.Lod(wave, 3f), Is.EqualTo(1f).Within(1e-5), "four vertex spacings per wavelength draw fully");
+			Assert.That(SeaSurfaceEvaluator.Lod(wave, 4.5f), Is.InRange(0.01f, 0.99f), "in between, it fades");
 			Assert.That(SeaSurfaceEvaluator.Lod(wave, 6f), Is.EqualTo(0f).Within(1e-5), "two or fewer would alias");
 
 			// The filter never assumes a finer spacing than the ring really has.

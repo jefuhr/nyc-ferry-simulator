@@ -42,6 +42,8 @@ namespace FerrySim.World.Sea
 		/// <summary>Per component: (kEast, kNorth, phase at the anchor, epoch weight).</summary>
 		public readonly Vector4[] Waves = new Vector4[SeaComponentTable.MaxComponents];
 
+		private readonly int[] _order = new int[SeaComponentTable.MaxComponents];
+
 		/// <summary>Per node and group of four components: their amplitudes, metres. Index node * 8 + component / 4.</summary>
 		public readonly Vector4[] Amplitude = new Vector4[AmplitudeNodes * ComponentGroups];
 
@@ -79,13 +81,27 @@ namespace FerrySim.World.Sea
 		/// <summary>Packs a component table, with the anchor taken from the table.</summary>
 		public void PackWaves(SeaComponentTable table)
 		{
+			// Shortest first: the fragment shader adds only the short components the mesh filtered and stops at the first
+			// one the mesh draws fully. Insertion sort on a fixed array: no allocation.
 			var count = table.Count;
+			for (var i = 0; i < count; i++)
+			{
+				var wavelength = table.Wave(i).Wavelength;
+				var j = i;
+				for (; j > 0 && table.Wave(_order[j - 1]).Wavelength > wavelength; j--)
+				{
+					_order[j] = _order[j - 1];
+				}
+
+				_order[j] = i;
+			}
+
 			for (var i = 0; i < Waves.Length; i++)
 			{
 				if (i < count)
 				{
-					var w = table.Wave(i);
-					Waves[i] = new Vector4((float)w.WaveEast, (float)w.WaveNorth, (float)w.Phase, (float)table.EpochWeight(i));
+					var w = table.Wave(_order[i]);
+					Waves[i] = new Vector4((float)w.WaveEast, (float)w.WaveNorth, (float)w.Phase, (float)table.EpochWeight(_order[i]));
 				}
 				else
 				{
@@ -107,7 +123,7 @@ namespace FerrySim.World.Sea
 							for (var j = 0; j < 4; j++)
 							{
 								var component = group * 4 + j;
-								value[j] = component < count ? (float)table.Amplitude(component, row, column) : 0f;
+								value[j] = component < count ? (float)table.Amplitude(_order[component], row, column) : 0f;
 							}
 						}
 

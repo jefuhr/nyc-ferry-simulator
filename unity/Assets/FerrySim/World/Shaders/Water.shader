@@ -32,8 +32,8 @@ Shader "FerrySim/Water"
 		_SunGlintPower ("Sun Glint Exponent", Float) = 600
 		_SunGlintStrength ("Sun Glint Strength", Float) = 3
 		_FoamColor ("Foam Colour", Color) = (0.90, 0.93, 0.94, 1)
-		_FoamCrestStart ("Foam Starts At Crest Steepness (sum of A k)", Float) = 0.1
-		_FoamCrestEnd ("Foam Full At Crest Steepness", Float) = 0.28
+		_FoamCrestStart ("Foam Starts At Crest Steepness (sum of A k)", Float) = 0.22
+		_FoamCrestEnd ("Foam Full At Crest Steepness", Float) = 0.4
 		_ShoreFoamThickness ("Shore Foam Water Thickness (m)", Float) = 0.8
 		_ShoreFoamAmplitude ("Shore Foam Full At Wave Amplitude (m)", Float) = 0.6
 		[HideInInspector] _WaterOriginHi ("World Origin East/North (64 m multiple)", Vector) = (0, 0, 0, 0)
@@ -116,7 +116,7 @@ Shader "FerrySim/Water"
 				half3 normalWS : TEXCOORD2;
 				float4 screenPos : TEXCOORD3;
 				half fogFactor : TEXCOORD4;
-				float4 sea : TEXCOORD5; // xy: wave gradient d/dEast, d/dNorth; z: crest steepness; w: summed amplitude
+				float4 sea : TEXCOORD5; // xy: gradient d/dEast, d/dNorth; z: crest steepness; w: summed amplitude (mesh-drawn waves)
 				float fade : TEXCOORD6;
 			};
 
@@ -137,6 +137,7 @@ Shader "FerrySim/Water"
 				float fade = 0.0;
 				if (_WaterFlags.z > 0.5)
 				{
+					// The mesh carries the waves it can draw, with their slope and crests; the fragment adds the shorter ones.
 					float chebyshev = max(abs(positionOS.x), abs(positionOS.z));
 					float height;
 					float2 gradient;
@@ -173,6 +174,7 @@ Shader "FerrySim/Water"
 			half4 Frag(Varyings input) : SV_Target
 			{
 				float2 rel = input.coordinates.zw;
+				float pixelFootprint = SeaPixelFootprint(rel);
 				if (_WaterFlags.y > 0.5 && SeaInsideClip(rel))
 				{
 					discard;
@@ -196,8 +198,25 @@ Shader "FerrySim/Water"
 				ripple.xy *= _NormalStrength * saturate(1.0 - viewDistance / _RippleFadeDistance);
 				ripple = normalize(ripple);
 
+				// Waves' slope, crest steepness and summed amplitude: the mesh-drawn waves from the vertices, plus the shorter
+				// waves the mesh filtered, per pixel and filtered by the pixel's size on the water.
+				float2 waveGradient = input.sea.xy;
+				float crest = input.sea.z;
+				float energy = input.sea.w;
+				if (_WaterFlags.z > 0.5)
+				{
+					float chebyshev = SeaChebyshev(rel);
+					float2 shortGradient;
+					float shortCrest;
+					float shortEnergy;
+					SeaEvaluateShort(rel, chebyshev, SeaFilterSpacing(chebyshev), pixelFootprint, shortGradient, shortCrest, shortEnergy);
+					waveGradient += shortGradient;
+					crest += shortCrest;
+					energy += shortEnergy;
+				}
+
 				// Waves' slope added to the ripples' (zero with no sea, leaving the ripple normal as it was).
-				float3 tangentNormal = normalize(float3(ripple.xy / ripple.z - input.sea.xy, 1.0));
+				float3 tangentNormal = normalize(float3(ripple.xy / ripple.z - waveGradient, 1.0));
 
 				// Tangent frame along world east and north: object-space direction of +east from the inverse axes.
 				half3 up = normalize(input.normalWS);
@@ -234,8 +253,8 @@ Shader "FerrySim/Water"
 				// Foam: steep crests, the shoreline (thin water) when there are waves, and wakes. All zero with no sea.
 				if (_WaterFlags.z > 0.5)
 				{
-					float crestFoam = SeaSmoothStep(_FoamCrestStart, _FoamCrestEnd, input.sea.z);
-					float shoreFoam = (1.0 - saturate(thickness / max(_ShoreFoamThickness, 1e-3))) * saturate(input.sea.w / max(_ShoreFoamAmplitude, 1e-3));
+					float crestFoam = SeaSmoothStep(_FoamCrestStart, _FoamCrestEnd, crest);
+					float shoreFoam = (1.0 - saturate(thickness / max(_ShoreFoamThickness, 1e-3))) * saturate(energy / max(_ShoreFoamAmplitude, 1e-3));
 					float foam = saturate(max(crestFoam, shoreFoam) + SeaWake(rel).y * input.fade);
 					half pattern = 0.5h * (rippleA.x + rippleB.y);
 					foam *= saturate(0.65 + 2.5 * pattern);

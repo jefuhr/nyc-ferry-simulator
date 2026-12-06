@@ -26,7 +26,7 @@ namespace FerrySim.World.Sea.Tests
 	/// hidden) over the open Upper Bay south of the Battery, and saves artifacts/unity/sea-calm.png, sea-windy.png and
 	/// sea-patch-seam.png. Checks: water fills the lower frame; with an almost calm sea the clipmap draws the same picture
 	/// as the patches alone (no seam at its edge, the look of today); a windy sea has more luminance variance near the
-	/// camera and the same far water; two adjacent patches draw the same pixels as one patch over both; a paused
+	/// camera and the same water beyond the clipmap; two adjacent patches draw the same pixels as one patch over both; a paused
 	/// simulation draws identical frames. Then measures the clipmap's main-thread and render cost into
 	/// artifacts/unity/sea-performance.json. Needs graphics: run without -nographics.
 	/// </summary>
@@ -191,14 +191,6 @@ namespace FerrySim.World.Sea.Tests
 			Debug.Log($"Luminance variance in the lower third: calm {calmVariance:F5}, windy {windyVariance:F5}");
 			Assert.That(windyVariance, Is.GreaterThan(calmVariance), "waves and foam near the camera");
 
-			// Far water (well beyond the clipmap) is the same flat, rippled patch water in both.
-			var near = Row(-2150 - 1000, -600 - 220);
-			var far = Row(-2150 - 3300, -600 - 730);
-			var farChange = MeanAbsoluteDifference(calm, windy, Math.Min(near, far), Math.Max(near, far));
-			Debug.Log($"Far water rows {near}-{far}: mean difference calm vs windy {farChange * 255:F2} / 255");
-			Assert.That(far, Is.GreaterThan(near), "the far band is above the near one in the frame");
-			Assert.That(farChange, Is.LessThan(2.0 / 255.0), "the horizon stays flat");
-
 			// Paused: engine time runs, simulation time does not, so frames are identical.
 			var first = Capture();
 			for (var i = 0; i < 6; i++)
@@ -215,11 +207,32 @@ namespace FerrySim.World.Sea.Tests
 		}
 
 		[UnityTest]
+		public IEnumerator FarWater_BeyondTheClipmap_IsUnchangedByTheSea()
+		{
+			// From 250 m up the frame spans the clipmap (under the camera) and far patch water out to the horizon.
+			yield return Look(-2150, -600, 250, -3650, -600);
+			yield return Sea(null);
+			var calm = Capture();
+			yield return Sea(_windy);
+			Assert.That(_clipmap.Drawing, Is.True);
+			var windy = Capture();
+			var edge = Row(-2150 - 700, -600);
+			var horizon = Row(-2150 - 3600, -600);
+			var farChange = MeanAbsoluteDifference(calm, windy, edge, horizon);
+			var nearChange = ChangedFraction(calm, windy, 0, edge - 20);
+			Debug.Log($"From 250 m: far water rows {edge}-{horizon} mean difference calm vs windy {farChange * 255:F2} / 255; near rows 0-{edge - 20}: {nearChange:P1} of pixels changed");
+			Assert.That(horizon - edge, Is.GreaterThan(30), "the far band is tall enough to judge");
+			Assert.That(farChange, Is.LessThan(2.0 / 255.0), "water beyond the clipmap is the patches' flat water");
+			Assert.That(nearChange, Is.GreaterThan(0.05), "the clipmap draws waves under the camera");
+		}
+
+		[UnityTest]
 		public IEnumerator PatchBoundary_HasNoSeam()
 		{
 			// Looking west across the boundary between the two patches (east = -1000 m), 700 m out: beyond the clipmap.
 			yield return Look(-3000, -300, 40, -3000, -1300);
 			yield return Sea(_windy);
+			Assert.That(_clipmap.Drawing, Is.True, "the clipmap draws the near field in this view");
 			var split = Capture();
 			Save(split, "sea-patch-seam.png");
 			AssertWaterBelowHorizon(split);

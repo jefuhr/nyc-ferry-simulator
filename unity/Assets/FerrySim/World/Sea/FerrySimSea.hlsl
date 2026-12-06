@@ -49,7 +49,8 @@ float SeaFilterSpacing(float chebyshev)
 	return chebyshev <= 32.0 ? clamp(chebyshev / 16.0, 1.0, 2.0) : min(1.0 + chebyshev / 32.0, 8.0);
 }
 
-// Components shorter than three footprints fade out; two or fewer are gone. Footprint 0: no filter.
+// Components shorter than four footprints fade out; two or fewer are gone. Footprint 0: no filter. The mesh uses
+// its vertex spacing (SeaFilterSpacing); the fragment shader uses the pixel's size on the water (SeaPixelFootprint).
 float SeaLod(float4 wave, float footprint)
 {
 	if (footprint <= 0.0)
@@ -59,7 +60,7 @@ float SeaLod(float4 wave, float footprint)
 
 	float k = sqrt(wave.x * wave.x + wave.y * wave.y);
 	float wavelength = 6.2831853 / k;
-	return SeaSmoothStep(2.0, 3.0, wavelength / footprint);
+	return SeaSmoothStep(2.0, 4.0, wavelength / footprint);
 }
 
 // Height, its world gradient (d/dEast, d/dNorth), a crest measure (sum of A k cos: positive and large on steep crests)
@@ -116,6 +117,79 @@ void SeaEvaluate(float2 rel, float chebyshev, float footprint, out float height,
 	energy *= fade;
 }
 
+// Slope, crest and summed amplitude of the short components the mesh filtered out at this point (mesh footprint) but the
+// pixel still resolves (pixel footprint), for per-pixel shading on top of the vertex values. Components are packed
+// shortest first, so the loop stops at the first one the mesh draws fully.
+void SeaEvaluateShort(float2 rel, float chebyshev, float meshFootprint, float pixelFootprint, out float2 gradient, out float crest, out float energy)
+{
+	gradient = float2(0.0, 0.0);
+	crest = 0.0;
+	energy = 0.0;
+	int count = (int)_FerrySimSeaParams.x;
+	float fade = SeaFade(chebyshev);
+	if (count <= 0 || fade <= 0.0)
+	{
+		return;
+	}
+
+	float2 g = clamp((rel - _FerrySimSeaGrid.xy) * _FerrySimSeaGrid.z, 0.0, _FerrySimSeaGrid.w);
+	float2 cell = min(floor(g), _FerrySimSeaGrid.w - 1.0);
+	float2 f = g - cell;
+	int n00 = ((int)cell.y * FERRYSIM_SEA_GRID + (int)cell.x) * FERRYSIM_SEA_GROUPS;
+	int n01 = n00 + FERRYSIM_SEA_GROUPS;
+	int n10 = n00 + FERRYSIM_SEA_GRID * FERRYSIM_SEA_GROUPS;
+	int n11 = n10 + FERRYSIM_SEA_GROUPS;
+	float meshLimit = 4.0 * meshFootprint;
+	float pixelLimit = 2.0 * pixelFootprint;
+	if (pixelLimit >= meshLimit)
+	{
+		return;
+	}
+
+	int groups = (count + 3) / 4;
+	bool done = false;
+	[loop]
+	for (int group = 0; group < groups && !done; group++)
+	{
+		// Skip a group the pixel cannot resolve at all: its longest component is still too short.
+		float4 last = _FerrySimSeaWaves[min(group * 4 + 3, count - 1)];
+		if (6.2831853 / sqrt(last.x * last.x + last.y * last.y) <= pixelLimit)
+		{
+			continue;
+		}
+
+		float4 a = lerp(lerp(_FerrySimSeaAmplitude[n00 + group], _FerrySimSeaAmplitude[n01 + group], f.x),
+			lerp(_FerrySimSeaAmplitude[n10 + group], _FerrySimSeaAmplitude[n11 + group], f.x), f.y);
+		[unroll]
+		for (int j = 0; j < 4; j++)
+		{
+			int c = group * 4 + j;
+			float4 w = _FerrySimSeaWaves[c];
+			float k = sqrt(w.x * w.x + w.y * w.y);
+			float wavelength = 6.2831853 / k;
+			if (c >= count || wavelength >= meshLimit)
+			{
+				done = true;
+			}
+			else if (wavelength > pixelLimit)
+			{
+				float weight = max(SeaLod(w, pixelFootprint) - SeaLod(w, meshFootprint), 0.0);
+				float amplitude = w.w * a[j] * weight;
+				float s;
+				float co;
+				sincos(dot(w.xy, rel) + w.z, s, co);
+				gradient -= amplitude * s * w.xy;
+				crest += amplitude * k * co;
+				energy += abs(amplitude);
+			}
+		}
+	}
+
+	gradient *= fade;
+	crest *= fade;
+	energy *= fade;
+}
+
 // The waves' height alone (what SeaSurfaceEvaluator.Height mirrors).
 float SeaHeight(float2 rel, float chebyshev, float footprint)
 {
@@ -155,6 +229,19 @@ bool SeaCovered(float2 rel)
 
 	int i = (int)cell.y * FERRYSIM_SEA_COVERAGE + (int)cell.x;
 	return _FerrySimSeaCoverage[i >> 2][i & 3] > 0.5;
+}
+
+// Chebyshev distance of a point from the clipmap centre, in the clipmap's own axes (what the mesh uses per vertex).
+float SeaChebyshev(float2 rel)
+{
+	float2 local = float2(dot(_FerrySimSeaClipInverse.xy, rel), dot(_FerrySimSeaClipInverse.zw, rel));
+	return max(abs(local.x), abs(local.y));
+}
+
+// Size of one pixel on the water, metres, from the screen-space derivatives of rel. Take it before any discard.
+float SeaPixelFootprint(float2 rel)
+{
+	return max(length(ddx(rel)), length(ddy(rel)));
 }
 
 // True inside the square the clipmap draws, where far-field patches must not draw.

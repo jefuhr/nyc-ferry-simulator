@@ -26,8 +26,8 @@ Material:
     m_Ints: []
     m_Floats:
     - _AbsorptionDistance: 5
-    - _FoamCrestEnd: 0.28
-    - _FoamCrestStart: 0.1
+    - _FoamCrestEnd: 0.4
+    - _FoamCrestStart: 0.22
     - _FresnelF0: 0.02
     - _NormalStrength: 0.7
     - _RippleFadeDistance: 2500
