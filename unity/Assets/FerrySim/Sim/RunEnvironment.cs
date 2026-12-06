@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using FerrySim.Core.Contracts;
 using FerrySim.Core.Env;
+using FerrySim.Core.Sea;
+using FerrySim.Core.Serialization;
 
 namespace FerrySim.Sim
 {
@@ -36,6 +38,12 @@ namespace FerrySim.Sim
 		private readonly DataEnvironment _observer;
 		private readonly EnvironmentReadout _uniformReadout;
 		private DataEnvironment _run;
+		private IEnvironment _simulation;
+		private readonly SeaField _seaField;
+		// Reserved for the traffic-wake integration: construct separately for physics and
+		// observers before committing the run, rather than mutating a live sea.
+		private readonly ISeaSurface _extraPhysicsSea;
+		private readonly ISeaSurface _extraObserverSea;
 
 		private RunEnvironment(EnvironmentKind kind, UniformEnvironment uniform)
 		{
@@ -44,7 +52,8 @@ namespace FerrySim.Sim
 			_uniformReadout = new EnvironmentReadout(kind, string.Empty, string.Empty, TimeSpan.Zero, double.NaN, double.NaN, uniform.Current, uniform.Wind, false, 0, 0);
 		}
 
-		private RunEnvironment(EnvironmentPack pack, DateTimeOffset scenarioStartUtc, string packFolder)
+		private RunEnvironment(EnvironmentPack pack, DateTimeOffset scenarioStartUtc, string packFolder,
+			SeaField seaField = null, string seaDigest = null, ISeaSurface extraPhysicsSea = null, ISeaSurface extraObserverSea = null)
 		{
 			Kind = EnvironmentKind.Pack;
 			Pack = pack ?? throw new ArgumentNullException(nameof(pack));
@@ -53,6 +62,17 @@ namespace FerrySim.Sim
 			ScenarioStartUtc = scenarioStartUtc.ToUniversalTime();
 			LocalUtcOffset = EnvironmentPacks.LocalUtcOffset(pack.Date, pack.EpochUtc);
 			_observer = new DataEnvironment(pack, ScenarioStartUtc);
+			_seaField = seaField;
+			SeaDigest = seaDigest;
+			_extraPhysicsSea = extraPhysicsSea;
+			_extraObserverSea = extraObserverSea;
+			if (seaField != null)
+			{
+				// Historical wind reads are isolated from both the physics coverage counters
+				// and the ordinary tide/readout observer.
+				ObserverWindSea = new WindSea(new DataEnvironment(pack, ScenarioStartUtc), seaField);
+				ObserverSea = Compose(ObserverWindSea, _extraObserverSea);
+			}
 		}
 
 		public EnvironmentKind Kind { get; }
@@ -79,7 +99,16 @@ namespace FerrySim.Sim
 		public bool HasTide => Kind == EnvironmentKind.Pack;
 
 		/// <summary>The current run's simulation environment: the uniform one, or the pack environment of the latest <see cref="StartRun"/>.</summary>
-		public IEnvironment Simulation => Kind == EnvironmentKind.Pack ? (IEnvironment)_run : UniformEnvironment;
+		public IEnvironment Simulation => Kind == EnvironmentKind.Pack ? _simulation : UniformEnvironment;
+
+		/// <summary>Verified sea pack digest, or null for the unchanged calm path.</summary>
+		public string SeaDigest { get; }
+
+		/// <summary>The observer's complete sea, or null for calm (never samples the physics environment).</summary>
+		public ISeaSurface ObserverSea { get; }
+
+		/// <summary>The observer's wind/swell coefficients for rendering, or null for calm.</summary>
+		public WindSea ObserverWindSea { get; }
 
 		/// <summary>The same water and air for looking: the uniform environment, or a pack environment no simulation samples.</summary>
 		public IEnvironment Observer => Kind == EnvironmentKind.Pack ? (IEnvironment)_observer : UniformEnvironment;
@@ -106,7 +135,12 @@ namespace FerrySim.Sim
 		/// The pack's day from <paramref name="scenarioStartUtc"/>. Throws <see cref="ArgumentException"/> when the start is
 		/// outside the day's coverage.
 		/// </summary>
-		public static RunEnvironment ForPack(EnvironmentPack pack, DateTimeOffset scenarioStartUtc, string packFolder = null)
+		public static RunEnvironment ForPack(EnvironmentPack pack, DateTimeOffset scenarioStartUtc, string packFolder = null) =>
+			ForPack(pack, scenarioStartUtc, packFolder, null, null);
+
+		/// <summary>Prepare a pack run with its verified sea and optional separate extra sea parts.</summary>
+		public static RunEnvironment ForPack(EnvironmentPack pack, DateTimeOffset scenarioStartUtc, string packFolder,
+			SeaField seaField, string seaDigest, ISeaSurface extraPhysicsSea = null, ISeaSurface extraObserverSea = null)
 		{
 			if (pack == null)
 			{
@@ -121,7 +155,13 @@ namespace FerrySim.Sim
 					$"The scenario starts at {EnvironmentPacks.Iso(scenarioStartUtc)}, outside environment pack '{pack.Name}', which covers {EnvironmentPacks.Iso(first)} to {EnvironmentPacks.Iso(last)}.");
 			}
 
-			return new RunEnvironment(pack, scenarioStartUtc, packFolder);
+			if ((seaField == null) != (seaDigest == null) || (seaDigest != null && !EnvironmentPackDigests.IsHexDigest(seaDigest)))
+				throw new ArgumentException("A verified sea field and sea pack digest must be supplied together.");
+			if (seaField != null && pack.Region != "harbor")
+				throw new ArgumentException("Sea packs are only supported for harbor runs.");
+			if ((extraPhysicsSea == null) != (extraObserverSea == null) || (seaField == null && extraPhysicsSea != null))
+				throw new ArgumentException("Additional sea parts require a sea pack and both physics and observer instances.");
+			return new RunEnvironment(pack, scenarioStartUtc, packFolder, seaField, seaDigest, extraPhysicsSea, extraObserverSea);
 		}
 
 		/// <summary>
@@ -183,7 +223,29 @@ namespace FerrySim.Sim
 				return false;
 			}
 
-			environment = new RunEnvironment(pack, run.ScenarioStartUtc, folder);
+			if (run.SeaModel == null)
+			{
+				// Legacy recordings remain calm even when a sea pack is now installed.
+				environment = new RunEnvironment(pack, run.ScenarioStartUtc, folder);
+				return true;
+			}
+			recorded += $", sea model {run.SeaModel} (digest {run.SeaDigest})";
+			if (run.SeaModel != WindSea.ModelVersion)
+			{
+				replayed += $", unsupported sea model (supported {WindSea.ModelVersion})";
+				return false;
+			}
+			try
+			{
+				var field = (packs ?? EnvironmentPacks.Default).LoadRecordedSea(pack, folder, run.SeaDigest);
+				environment = new RunEnvironment(pack, run.ScenarioStartUtc, folder, field, run.SeaDigest);
+			}
+			catch (Exception error) when (error is System.IO.IOException || error is UnauthorizedAccessException ||
+				error is ArgumentException || error is SeaPackException || error is HarborRuntimePackException)
+			{
+				replayed = "no usable recorded sea: " + error.Message.TrimEnd('.');
+				return false;
+			}
 			return true;
 		}
 
@@ -196,8 +258,17 @@ namespace FerrySim.Sim
 			}
 
 			_run = new DataEnvironment(Pack, ScenarioStartUtc);
-			return _run;
+			_simulation = _run;
+			if (_seaField != null)
+			{
+				var windSea = new WindSea(new DataEnvironment(Pack, ScenarioStartUtc), _seaField);
+				_simulation = new SeaEnvironment(_run, Compose(windSea, _extraPhysicsSea));
+			}
+			return _simulation;
 		}
+
+		private static ISeaSurface Compose(ISeaSurface windSea, ISeaSurface extra) =>
+			extra == null ? windSea : new CompositeSea(windSea, extra);
 
 		/// <summary>Water surface height above NAVD88 at a world position and simulation time, m; NaN without a tide.</summary>
 		public double WaterLevel(double north, double east, double time) =>
@@ -247,6 +318,11 @@ namespace FerrySim.Sim
 			header.Add(new KeyValuePair<string, string>(DigestKey, Pack.Digest));
 			header.Add(new KeyValuePair<string, string>(EpochKey, EnvironmentPacks.Iso(Pack.EpochUtc)));
 			header.Add(new KeyValuePair<string, string>(WindStationKey, Pack.WindStations.Count > 0 ? Pack.WindStations[0].Id : "none (still air)"));
+			if (SeaDigest != null)
+			{
+				header.Add(new KeyValuePair<string, string>(RunRecorder.SeaModelKey, WindSea.ModelVersion));
+				header.Add(new KeyValuePair<string, string>(RunRecorder.SeaDigestKey, SeaDigest));
+			}
 			return header;
 		}
 

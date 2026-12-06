@@ -8,6 +8,7 @@ using FerrySim.Core.Contracts;
 using FerrySim.Core.Traffic;
 using FerrySim.Core.World;
 using FerrySim.Core.Serialization;
+using FerrySim.Core.Sea;
 using UnityEngine;
 
 namespace FerrySim.Sim
@@ -264,9 +265,65 @@ namespace FerrySim.Sim
 			phase = Stopwatch.GetTimestamp();
 			var traffic = settings.CreateTraffic(trafficPacks ?? ScenarioTraffic.DefaultPacks);
 			var trafficMs = ElapsedMilliseconds(phase);
-			var environment = RunEnvironment.ForPack(day, settings.StartUtc, dayFolder);
+			var field = LoadHarborSea(runtimeFolder, runtime, out var seaDigest);
+			var environment = RunEnvironment.ForPack(day, settings.StartUtc, dayFolder, field, seaDigest);
 			var timing = new HarborStartTimings(loadedDepth ? _harborDepth.Timings : default, dayTimings, runtimeMs, contactMs, trafficMs, ElapsedMilliseconds(started));
 			return new PreparedHarborStart(environment, runtime, contacts, traffic, runtimeFolder, timing);
+		}
+
+		// Always verify the sea on candidate preparation; unlike the scene's bound immutable
+		// runtime snapshot, it is optional and may have appeared or changed between starts.
+		private static SeaField LoadHarborSea(string runtimeFolder, HarborRuntimePack runtime, out string digest,
+			string expectedDigest = null)
+		{
+			var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runtimeFolder)), "sea");
+			digest = null;
+			try
+			{
+				File.GetAttributes(folder);
+			}
+			catch (Exception error) when (error is FileNotFoundException || error is DirectoryNotFoundException)
+			{
+				if (expectedDigest != null)
+					throw new SeaPackException(folder, $"recorded sea pack digest {expectedDigest} is required, but the pack is missing.");
+				UnityEngine.Debug.Log("[FerrySim] No harbor sea pack at " + folder + "; starting with calm water.");
+				return null;
+			}
+			catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+			{
+				throw new SeaPackException(folder, error.Message, error);
+			}
+			var pack = SeaPackJson.Load(folder);
+			if (expectedDigest != null && pack.Digest != expectedDigest)
+				throw new SeaPackException(Path.Combine(folder, "DIGEST"), $"recorded sea pack digest {expectedDigest}, found {pack.Digest}.");
+			try
+			{
+				var field = pack.CreateField(runtime);
+				digest = pack.Digest;
+				return field;
+			}
+			catch (ArgumentException error)
+			{
+				throw new SeaPackException(Path.Combine(folder, ManifestFile), error.Message, error);
+			}
+		}
+
+		/// <summary>Replays require the exact recorded sea and its linked runtime, not today's optional sea.</summary>
+		internal SeaField LoadRecordedSea(EnvironmentPack day, string dayFolder, string expectedDigest)
+		{
+			var runtimeFolder = _harborRuntimeFolder;
+			if (runtimeFolder == null)
+			{
+				dayFolder ??= DayFolder(day.Name);
+				if (dayFolder == null)
+					throw new FileNotFoundException($"Cannot locate the harbor runtime for recorded sea {expectedDigest}: {NotFound(day.Name)}.");
+				runtimeFolder = Path.GetFullPath(Path.Combine(dayFolder, "..", "..", "..", "runtime"));
+			}
+			var runtime = _harborRuntime ?? HarborRuntimePackJson.Load(runtimeFolder);
+			if (runtime.EnvironmentDepthDigest != day.Depth.Digest)
+				throw new HarborRuntimePackException(Path.Combine(runtimeFolder, ManifestFile),
+					$"environment_depth_digest is {runtime.EnvironmentDepthDigest}, but the recorded day uses {day.Depth.Digest}.");
+			return LoadHarborSea(runtimeFolder, runtime, out _, expectedDigest);
 		}
 
 		/// <summary>

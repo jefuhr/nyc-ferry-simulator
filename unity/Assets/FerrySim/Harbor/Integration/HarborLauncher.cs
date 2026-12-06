@@ -45,7 +45,7 @@ namespace FerrySim.Harbor
 				_runner.InitializeHarbor(settings, _runtimeFolder, ParseContacts, validateStart: ValidateStart);
 			}
 			catch (Exception error) when (error is ArgumentException || error is FormatException || error is IOException || error is EnvironmentPackException ||
-				error is HarborRuntimePackException || error is VesselParametersException || error is InvalidOperationException || error is UnauthorizedAccessException)
+				error is HarborRuntimePackException || error is SeaPackException || error is VesselParametersException || error is InvalidOperationException || error is UnauthorizedAccessException)
 			{
 				problem = LastProblem = error.Message;
 				Debug.LogWarning($"[FerrySim] Harbor scenario '{settings.name}' did not start: {problem}", _runner);

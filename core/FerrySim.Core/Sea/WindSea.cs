@@ -11,6 +11,9 @@ namespace FerrySim.Core.Sea
 	/// </summary>
 	public sealed class WindSea : ISeaSurface
 	{
+		/// <summary>Recording identity for the wind sea, swell and their tuning constants.</summary>
+		public const string ModelVersion = "wind-swell/1";
+
 		// All empirical sea-state tuning lives here. Estimates pending harbour wave measurements.
 		private const double EpochSeconds = 600; // s, estimated wind-sea update interval
 		private const int WindKnots = 6; // count, estimated quadrature resolution
