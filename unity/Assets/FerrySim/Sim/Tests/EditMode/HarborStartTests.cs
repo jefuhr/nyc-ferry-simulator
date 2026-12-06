@@ -7,6 +7,7 @@ using FerrySim.Core.Contracts;
 using FerrySim.Core.Contracts.Geodesy;
 using FerrySim.Core.Dynamics;
 using FerrySim.Core.Env;
+using FerrySim.Core.Sea;
 using FerrySim.Core.Serialization;
 using FerrySim.Core.Traffic;
 using NUnit.Framework;
@@ -43,7 +44,11 @@ namespace FerrySim.Sim.Tests
 			_day = EnvironmentPackWriter.Write(harbor, Path.Combine(_root, "harbor/env"));
 			var digest = File.ReadAllText(Path.Combine(_root, "harbor/env/depth/DIGEST")).Trim();
 			var manifestPath = Path.Combine(_runtime, "manifest.json");
-			File.WriteAllText(manifestPath, File.ReadAllText(manifestPath).Replace(new string ('0', 64), digest));
+			var runtimeManifest = File.ReadAllText(manifestPath).Replace(new string ('0', 64), digest);
+			// The old small runtime fixture predates the sea contract's explicit coordinate-frame link.
+			if (!runtimeManifest.Contains("\"coordinate_frame\""))
+				runtimeManifest = runtimeManifest.Insert(1, "\"coordinate_frame\":\"" + SeaPack.CoordinateFrame + "\",");
+			File.WriteAllText(manifestPath, runtimeManifest);
 			RehashRuntime();
 			var position = LocalTangentPlane.World.ToGeodetic(100, 100);
 			_settings = new ScenarioSettings
@@ -233,6 +238,182 @@ namespace FerrySim.Sim.Tests
 			_runner.RunEnvironment.WaterLevel(1e9, 1e9, 1e9);
 			Assert.That(_runner.RunEnvironment.PackRun.Coverage.TimeHolds, Is.EqualTo(before.TimeHolds));
 			Assert.That(_runner.RunEnvironment.PackRun.Coverage.DepthMisses, Is.EqualTo(before.DepthMisses));
+		}
+
+		[TestCase(0)]
+		[TestCase(900)]
+		[TestCase(-3600)]
+		public void HarborSea_MovesOnlyVerticalMotionWithoutChangingPhysicsCoverage(int secondsAfterMidnight)
+		{
+			// Midnight is the picker's earliest start. Also exercise a start at the actual
+			// coverage edge, where the sea's historical wind knots necessarily hold.
+			_settings.scenarioStartUtc = EnvironmentPacks.Iso(_settings.StartUtc.AddSeconds(secondsAfterMidnight));
+			var states = new VesselState[6000];
+			var controls = new ScriptedControls(step => new ControlInputs(0, 0, step < 3000 ? .2 : -.2));
+			_runner.InitializeHarbor(_settings, _runtime, (json, file) => EmptyWorldGeometry.Instance, controls);
+			Assert.That(_runner.RunEnvironment.Simulation, Is.Not.InstanceOf<ISeaSurface>());
+			Assert.That(_runner.RunEnvironment.ObserverSea, Is.Null);
+			for (var i = 0; i < states.Length; i++)
+			{
+				Assert.That(_runner.AdvanceFrame(.01).Steps, Is.EqualTo(1));
+				states[i] = _runner.State;
+			}
+			var calmCoverage = _runner.RunEnvironment.PackRun.Coverage;
+			Assert.That(_runner.Hold, Is.EqualTo(RunHold.None));
+			WriteSea();
+			_runner.InitializeHarbor(_settings, _runtime, (json, file) => EmptyWorldGeometry.Instance, controls);
+			var environment = _runner.RunEnvironment;
+			Assert.That(environment.Simulation, Is.InstanceOf<ISeaSurface>());
+			Assert.That(((ISeaSurface)environment.Simulation).IsCalm, Is.False);
+			Assert.That(environment.ObserverWindSea, Is.Not.Null);
+			Assert.That(environment.ObserverSea, Is.Not.SameAs(environment.Simulation));
+			Assert.That(environment.ObserverSea.IsCalm, Is.False);
+			Bits(((ISeaSurface)environment.Simulation).Elevation(100, 100, 17), environment.ObserverSea.Elevation(100, 100, 17));
+			var changed = false;
+			for (var i = 0; i < states.Length; i++)
+			{
+				Assert.That(_runner.AdvanceFrame(.01).Steps, Is.EqualTo(1));
+				var a = states[i];
+				var b = _runner.State;
+				Bits(a.North, b.North); Bits(a.East, b.East); Bits(a.Heading, b.Heading);
+				Bits(a.Surge, b.Surge); Bits(a.Sway, b.Sway); Bits(a.YawRate, b.YawRate);
+				changed |= a.Roll != b.Roll || a.Pitch != b.Pitch;
+			}
+			Assert.That(changed, Is.True);
+			// Looking far outside wind time coverage at render time must not hold physics.
+			environment.ObserverSea.Elevation(100, 100, -1e6);
+			var seaCoverage = environment.PackRun.Coverage;
+			Assert.That(_runner.Hold, Is.EqualTo(RunHold.None));
+			Assert.That(seaCoverage.Samples, Is.EqualTo(calmCoverage.Samples));
+			Assert.That(seaCoverage.DepthSamples, Is.EqualTo(calmCoverage.DepthSamples));
+			Assert.That(seaCoverage.DepthMisses, Is.EqualTo(calmCoverage.DepthMisses));
+			Assert.That(seaCoverage.TimeHolds, Is.EqualTo(calmCoverage.TimeHolds));
+			Assert.That(seaCoverage.DepthMisses, Is.Zero);
+			Assert.That(seaCoverage.TimeHolds, Is.Zero);
+		}
+
+		[Test]
+		public void HarborSea_RecordedAndReplayedAndOldRecordingStaysCalm()
+		{
+			_runner.RecordRuns = true;
+			_runner.RecordingDirectory = Path.Combine(_root, "recordings");
+			RecordedRun Record()
+			{
+				_runner.InitializeHarbor(_settings, _runtime, (json, file) => EmptyWorldGeometry.Instance, Controls);
+				for (var frame = 0; frame < 100; frame++) _runner.AdvanceFrame(.02);
+				_runner.EndRun();
+				Assert.That(_runner.RecordingError, Is.Null);
+				return RecordedRun.Load(_runner.LastRecordingPath);
+			}
+			var legacy = Record();
+			Assert.That(legacy.Header.ContainsKey("sea_model"), Is.False);
+			Assert.That(legacy.Header.ContainsKey("sea_sha256"), Is.False);
+			var digest = WriteSea();
+			var waves = Record();
+			Assert.That(waves.Header["sea_model"], Is.EqualTo(WindSea.ModelVersion));
+			Assert.That(waves.Header["sea_sha256"], Is.EqualTo(digest));
+			Assert.That(waves.StateDigest, Is.Not.EqualTo(legacy.StateDigest));
+			foreach (var recording in new[] { legacy, waves })
+			{
+				var replay = ReplayPlayer.Verify(recording, _runner.Parameters, new VesselDynamicsFactory(), packs: _runner.EnvironmentPacks);
+				Assert.That(replay.Matches, Is.True, replay.ToString());
+				Assert.That(replay.ReplayedDigest, Is.EqualTo(recording.StateDigest));
+				_runner.InitializeReplay(recording);
+				Assert.That(_runner.RunEnvironment.ObserverSea != null, Is.EqualTo(recording == waves));
+				for (var frame = 0; frame <= recording.StepCount && !_runner.ReplayCompleted; frame++) _runner.AdvanceFrame(.02);
+				Assert.That(_runner.ReplayCompleted, Is.True);
+				Assert.That(_runner.ReplayResult.Matches, Is.True, _runner.ReplayResult.ToString());
+			}
+			var different = WriteSea(10);
+			Assert.That(different, Is.Not.EqualTo(digest));
+			var refused = ReplayPlayer.Verify(waves, _runner.Parameters, new VesselDynamicsFactory(), packs: _runner.EnvironmentPacks);
+			Assert.That(refused.Matches, Is.False);
+			Assert.That(refused.ToString(), Does.Contain(digest).And.Contain(different));
+			var id = _runner.RunId;
+			var error = Assert.Throws<InvalidOperationException>(() => _runner.InitializeReplay(waves));
+			Assert.That(error.Message, Does.Contain(digest).And.Contain(different));
+			Assert.That(_runner.RunId, Is.EqualTo(id));
+		}
+
+		[Test]
+		public void CorruptSeaPack_RefusesCandidateBeforeReplacingCurrentRun()
+		{
+			WriteSea();
+			_runner.InitializeHarbor(_settings, _runtime, (json, file) => EmptyWorldGeometry.Instance, Controls);
+			var id = _runner.RunId;
+			var environment = _runner.RunEnvironment;
+			var file = Path.Combine(_root, "harbor/sea/fetch.bin");
+			var bytes = File.ReadAllBytes(file);
+			bytes[0] ^= 1;
+			File.WriteAllBytes(file, bytes);
+			Assert.That(() => _runner.InitializeHarbor(_settings, _runtime, (json, path) => EmptyWorldGeometry.Instance, Controls),
+				Throws.InstanceOf<SeaPackException>().With.Message.Contains(file));
+			Assert.That(_runner.RunId, Is.EqualTo(id));
+			Assert.That(_runner.RunEnvironment, Is.SameAs(environment));
+			Assert.That(_runner.AdvanceFrame(.02).Steps, Is.EqualTo(2));
+		}
+
+		[Test]
+		public void ValidSeaPackLinkedToDifferentRuntime_RefusesCandidateBeforeReplacingCurrentRun()
+		{
+			WriteSea(runtimeDigest: new string('a', 64));
+			var id = _runner.RunId;
+			var environment = _runner.RunEnvironment;
+			var error = Assert.Throws<SeaPackException>(() =>
+				_runner.InitializeHarbor(_settings, _runtime, (json, path) => EmptyWorldGeometry.Instance, Controls));
+			Assert.That(error.File, Is.EqualTo(Path.Combine(_root, "harbor/sea/manifest.json")));
+			Assert.That(error.Message, Does.Contain("digest mismatch"));
+			Assert.That(_runner.RunId, Is.EqualTo(id));
+			Assert.That(_runner.RunEnvironment, Is.SameAs(environment));
+			Assert.That(_runner.AdvanceFrame(.02).Steps, Is.EqualTo(2));
+		}
+
+		private static void Bits(double a, double b) =>
+			Assert.That(BitConverter.DoubleToInt64Bits(b), Is.EqualTo(BitConverter.DoubleToInt64Bits(a)));
+
+		// The Python-generated manifest supplies the exact schema constants. Replace only fixture
+		// linkage, lattice dimensions and binary hashes; build arrays for the small runtime fixture.
+		private string WriteSea(float cap = 12, string runtimeDigest = null)
+		{
+			var runtime = HarborRuntimePackJson.Load(_runtime);
+			var lattice = runtime.Geoid;
+			var folder = Path.Combine(_root, "harbor/sea");
+			Directory.CreateDirectory(folder);
+			var names = new[] { "fetch.bin", "exposure.bin", "depth_cap.bin" };
+			var fixture = Path.Combine(TestSupport.RepoRoot, "core/dotnet/FerrySim.Core.Tests/Sea/PythonFixture");
+			var manifest = File.ReadAllText(Path.Combine(fixture, "manifest.json"));
+			using (var fetch = new BinaryWriter(File.Create(Path.Combine(folder, names[0]))))
+			using (var exposure = new BinaryWriter(File.Create(Path.Combine(folder, names[1]))))
+			using (var depth = new BinaryWriter(File.Create(Path.Combine(folder, names[2]))))
+			{
+				for (var row = 0; row < lattice.Rows; row++)
+					for (var col = 0; col < lattice.Columns; col++)
+					{
+						var active = lattice.CellActive(row, col) || lattice.CellActive(row - 1, col) ||
+							lattice.CellActive(row, col - 1) || lattice.CellActive(row - 1, col - 1);
+						for (var sector = 0; sector < 16; sector++) fetch.Write((ushort)(active ? 40000 : 65535));
+						exposure.Write(active ? 1f : -1f);
+						exposure.Write((ushort)(active ? 65535 : 0));
+						depth.Write(active ? cap : -1f);
+					}
+			}
+			string Replace(string key, string value) => System.Text.RegularExpressions.Regex.Replace(manifest,
+				"\"" + key + "\":(?:\"[^\"]*\"|[0-9]+)", "\"" + key + "\":" + value);
+			manifest = Replace("rows", lattice.Rows.ToString(System.Globalization.CultureInfo.InvariantCulture));
+			manifest = Replace("cols", lattice.Columns.ToString(System.Globalization.CultureInfo.InvariantCulture));
+			manifest = Replace("runtime_digest", "\"" + (runtimeDigest ?? runtime.Digest) + "\"");
+			manifest = Replace("environment_depth_digest", "\"" + runtime.EnvironmentDepthDigest + "\"");
+			var files = new byte[names.Length][];
+			for (var i = 0; i < names.Length; i++)
+			{
+				files[i] = File.ReadAllBytes(Path.Combine(folder, names[i]));
+				manifest = Replace(names[i], "\"" + EnvironmentPackDigests.Sha256Hex(files[i]) + "\"");
+			}
+			var manifestBytes = Encoding.UTF8.GetBytes(manifest);
+			File.WriteAllBytes(Path.Combine(folder, "manifest.json"), manifestBytes);
+			var digest = EnvironmentPackDigests.FieldDigest(manifestBytes, names, files);
+			File.WriteAllBytes(Path.Combine(folder, "DIGEST"), EnvironmentPackDigests.DigestFileBytes(digest));
+			return digest;
 		}
 
 		[TestCase(false)]
