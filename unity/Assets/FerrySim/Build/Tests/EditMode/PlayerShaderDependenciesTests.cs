@@ -9,7 +9,7 @@ namespace FerrySim.Build.Tests
 	/// <summary>Shaders found only by runtime name disappear from a harbor-only player unless an asset retains them.</summary>
 	public class PlayerShaderDependenciesTests
 	{
-		[TestCase("FerrySim/SolidColour"), TestCase("FerrySim/HarborLabel")]
+		[TestCase("FerrySim/SolidColour"), TestCase("FerrySim/HarborLabel"), TestCase("Hidden/FerrySim/WakeRibbon")]
 		public void RuntimeNavigationShaderHasAnExplicitPlayerDependency(string name)
 		{
 			var shader = Shader.Find(name);
