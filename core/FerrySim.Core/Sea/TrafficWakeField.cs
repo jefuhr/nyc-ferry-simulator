@@ -79,8 +79,12 @@ namespace FerrySim.Core.Sea
 		// Slack on every reach box, m.
 		private const double ReachSlack = 1.0;
 
-		// Half the side of the square around a query within which the candidate vessels stay valid, m.
-		private const double QueryHalf = 200.0;
+		// Candidate vessels are kept per grid cell of this side, m, for queries whose stencil reaches no more than the margin
+		// beyond the cell; CellCache cells are kept per knot window, the least recently used replaced. A wider stencil gets its
+		// own list, built for the query.
+		private const double CellSize = 200.0;
+		private const double CellMargin = 50.0;
+		private const int CellCache = 16;
 
 		private readonly TrafficReplay _replay;
 		private readonly bool _cull;
@@ -105,23 +109,30 @@ namespace FerrySim.Core.Sea
 		private readonly double[] _maxEast;
 
 		// Per window, for every vessel, a coarse box outside which its wake is zero, from its reports alone (no replay sampling);
-		// and the vessels whose coarse box meets the square around the last query, in vessel order.
+		// and per cached cell (and one more slot for wide stencils) the vessels whose coarse box meets the cell and its margin,
+		// in vessel order.
 		private double _coarseWindow = double.NaN;
 		private readonly double[] _coarseMinNorth;
 		private readonly double[] _coarseMaxNorth;
 		private readonly double[] _coarseMinEast;
 		private readonly double[] _coarseMaxEast;
+		private readonly long[] _cellNorth = new long[CellCache];
+		private readonly long[] _cellEast = new long[CellCache];
+		private readonly double[] _cellWindow = new double[CellCache + 1];
+		private readonly long[] _cellUsed = new long[CellCache];
+		private readonly int[] _cellCount = new int[CellCache + 1];
 		private readonly int[] _candidates;
-		private int _candidateCount;
-		private double _candidateWindow = double.NaN;
-		private double _queryMinNorth, _queryMaxNorth, _queryMinEast, _queryMaxEast;
+		private long _cellStamp;
 
-		// One vessel's polyline for the query in hand.
-		private readonly double[] _north = new double[TrackPoints];
-		private readonly double[] _east = new double[TrackPoints];
-		private readonly double[] _age = new double[TrackPoints];
-		private readonly double[] _speed = new double[TrackPoints];
-		private readonly double[] _along = new double[TrackPoints];
+		// Each vessel's polyline (TrackPoints a vessel) at the pack time it was last built for, and its point count (0: absent):
+		// every lookup at one time (a physics step's stencil, a frame's drawn hulls) builds it once.
+		private readonly double[] _polylineTime;
+		private readonly int[] _polylinePoints;
+		private readonly double[] _north;
+		private readonly double[] _east;
+		private readonly double[] _age;
+		private readonly double[] _speed;
+		private readonly double[] _along;
 		private readonly double[] _segmentFoot = new double[KnotCount];
 		private readonly double[] _segmentPast = new double[KnotCount];
 		private readonly double[] _segmentDistance2 = new double[KnotCount];
@@ -164,7 +175,19 @@ namespace FerrySim.Core.Sea
 			_coarseMaxNorth = new double[count];
 			_coarseMinEast = new double[count];
 			_coarseMaxEast = new double[count];
-			_candidates = new int[count];
+			_candidates = new int[(CellCache + 1) * count];
+			for (var c = 0; c <= CellCache; c++)
+			{
+				_cellWindow[c] = double.NaN;
+			}
+
+			_polylineTime = new double[count];
+			_polylinePoints = new int[count];
+			_north = new double[count * TrackPoints];
+			_east = new double[count * TrackPoints];
+			_age = new double[count * TrackPoints];
+			_speed = new double[count * TrackPoints];
+			_along = new double[count * TrackPoints];
 			var any = false;
 			for (var v = 0; v < count; v++)
 			{
@@ -175,6 +198,7 @@ namespace FerrySim.Core.Sea
 				_speedBound[v] = vessel.Moving ? SpeedBound(pack.Reports, vessel) : 0.0;
 				_wakes[v] = v != removedVessel && vessel.Moving && vessel.Reports > 1 && _size[v] > 0 && _speedBound[v] >= KelvinWake.SpeedCutoff;
 				_knotWindow[v] = double.NaN;
+				_polylineTime[v] = double.NaN;
 				any |= _wakes[v];
 			}
 
@@ -229,11 +253,11 @@ namespace FerrySim.Core.Sea
 			}
 
 			var window = KnotTime(packTime);
-			var count = Visit(window, north, east, 0.0);
+			var count = Visit(window, north, east, 0.0, out var list);
 			var sum = 0.0;
 			for (var i = 0; i < count; i++)
 			{
-				var v = _cull ? _candidates[i] : i;
+				var v = _cull ? _candidates[list + i] : i;
 				if (!Ready(v, window) || (_cull && Outside(v, north, east, 0.0)) || !Polyline(v, packTime, window, out var points))
 				{
 					continue;
@@ -274,12 +298,17 @@ namespace FerrySim.Core.Sea
 			var reach = Math.Max(halfLength, halfBeam);
 
 			var window = KnotTime(packTime);
-			var count = Visit(window, north, east, reach);
+			var count = Visit(window, north, east, reach, out var list);
 			double centre = 0.0, bow = 0.0, stern = 0.0, starboard = 0.0, port = 0.0;
 			for (var i = 0; i < count; i++)
 			{
-				var v = _cull ? _candidates[i] : i;
+				var v = _cull ? _candidates[list + i] : i;
 				if (!Ready(v, window) || (_cull && Outside(v, north, east, reach)) || !Polyline(v, packTime, window, out var points))
+				{
+					continue;
+				}
+
+				if (Clear(v, points, north, east, reach))
 				{
 					continue;
 				}
@@ -348,54 +377,99 @@ namespace FerrySim.Core.Sea
 
 		/// <summary>
 		/// The vessels to look at for a query at (<paramref name="north"/>, <paramref name="east"/>) with stencil reach
-		/// <paramref name="reach"/> in knot window <paramref name="window"/>: when culling, those whose coarse box meets a square
-		/// around the point, in vessel order (kept while later queries stay inside the square in the same window), else all of them.
-		/// Every vessel left out has a zero wake at the query's points, so the sum keeps its bits.
+		/// <paramref name="reach"/> in knot window <paramref name="window"/>, from <see cref="_candidates"/> at
+		/// <paramref name="list"/>: when culling, those whose coarse box meets the point's grid cell widened by the margin (the
+		/// stencil lies inside it), in vessel order, else all of them. Every vessel left out has a zero wake at the query's
+		/// points, so the sum keeps its bits.
 		/// </summary>
-		private int Visit(double window, double north, double east, double reach)
+		private int Visit(double window, double north, double east, double reach, out int list)
 		{
+			list = 0;
 			if (!_cull)
 			{
 				LastVesselsVisited = _wakes.Length;
 				return _wakes.Length;
 			}
 
-			if (!(window == _candidateWindow && north - reach >= _queryMinNorth && north + reach <= _queryMaxNorth &&
-				east - reach >= _queryMinEast && east + reach <= _queryMaxEast))
+			if (window != _coarseWindow)
 			{
-				if (window != _coarseWindow)
-				{
-					for (var v = 0; v < _wakes.Length; v++)
-					{
-						if (_wakes[v])
-						{
-							Coarse(v, window);
-						}
-					}
-
-					_coarseWindow = window;
-				}
-
-				var half = QueryHalf + reach;
-				_queryMinNorth = north - half;
-				_queryMaxNorth = north + half;
-				_queryMinEast = east - half;
-				_queryMaxEast = east + half;
-				_candidateCount = 0;
 				for (var v = 0; v < _wakes.Length; v++)
 				{
-					if (_wakes[v] && _coarseMinNorth[v] <= _queryMaxNorth && _coarseMaxNorth[v] >= _queryMinNorth &&
-						_coarseMinEast[v] <= _queryMaxEast && _coarseMaxEast[v] >= _queryMinEast)
+					if (_wakes[v])
 					{
-						_candidates[_candidateCount++] = v;
+						Coarse(v, window);
 					}
 				}
 
-				_candidateWindow = window;
+				_coarseWindow = window;
 			}
 
-			LastVesselsVisited = _candidateCount;
-			return _candidateCount;
+			int slot;
+			double south, west, size, margin;
+			if (reach <= CellMargin)
+			{
+				var cellNorth = (long)Math.Floor(north / CellSize);
+				var cellEast = (long)Math.Floor(east / CellSize);
+				slot = -1;
+				var oldest = 0;
+				for (var c = 0; c < CellCache; c++)
+				{
+					if (_cellWindow[c] == window && _cellNorth[c] == cellNorth && _cellEast[c] == cellEast)
+					{
+						slot = c;
+						break;
+					}
+
+					if (_cellUsed[c] < _cellUsed[oldest])
+					{
+						oldest = c;
+					}
+				}
+
+				_cellUsed[slot >= 0 ? slot : oldest] = ++_cellStamp;
+				if (slot >= 0)
+				{
+					list = slot * _wakes.Length;
+					LastVesselsVisited = _cellCount[slot];
+					return _cellCount[slot];
+				}
+
+				slot = oldest;
+				_cellNorth[slot] = cellNorth;
+				_cellEast[slot] = cellEast;
+				south = cellNorth * CellSize;
+				west = cellEast * CellSize;
+				size = CellSize;
+				margin = CellMargin;
+			}
+			else
+			{
+				slot = CellCache;
+				south = north;
+				west = east;
+				size = 0.0;
+				margin = reach;
+			}
+
+			list = slot * _wakes.Length;
+			var minNorth = south - margin;
+			var maxNorth = south + size + margin;
+			var minEast = west - margin;
+			var maxEast = west + size + margin;
+			var count = 0;
+			for (var v = 0; v < _wakes.Length; v++)
+			{
+				if (_wakes[v] && _coarseMinNorth[v] <= maxNorth && _coarseMaxNorth[v] >= minNorth &&
+					_coarseMinEast[v] <= maxEast && _coarseMaxEast[v] >= minEast)
+				{
+					_candidates[list + count++] = v;
+				}
+			}
+
+			_cellWindow[slot] = window;
+			_cellCount[slot] = count;
+			LastVesselsVisited = count;
+			return count;
 		}
 
 		/// <summary>
@@ -436,29 +510,34 @@ namespace FerrySim.Core.Sea
 
 			for (var i = low; i < end && r.T[i] <= to; i++)
 			{
-				double grow;
-				int other;
 				if (i + 1 < end && r.SegmentIndex[i + 1] == r.SegmentIndex[i] && r.T[i + 1] >= from)
 				{
+					// Between reports i and i + 1, over the part of the interval in the span: within the reach of each report since
+					// or until it, and inside the ellipse whose foci are the two reports (the distances to them sum to at most the
+					// speed bound times the interval).
 					var start = Math.Max(from, r.T[i]);
 					var stop = Math.Min(to, r.T[i + 1]);
-					grow = speed * Math.Max(0.0, Math.Min(stop - r.T[i], r.T[i + 1] - start));
-					other = i + 1;
+					var after = speed * Math.Max(0.0, stop - r.T[i]);
+					var before = speed * Math.Max(0.0, r.T[i + 1] - start);
+					var lowNorth = Math.Max(r.N[i] - after, r.N[i + 1] - before);
+					var highNorth = Math.Min(r.N[i] + after, r.N[i + 1] + before);
+					var lowEast = Math.Max(r.E[i] - after, r.E[i + 1] - before);
+					var highEast = Math.Min(r.E[i] + after, r.E[i + 1] + before);
+					Ellipse(r.N[i], r.E[i], r.N[i + 1], r.E[i + 1], 0.5 * speed * (r.T[i + 1] - r.T[i]), out var halfNorth, out var halfEast);
+					var midNorth = 0.5 * (r.N[i] + r.N[i + 1]);
+					var midEast = 0.5 * (r.E[i] + r.E[i + 1]);
+					minNorth = Math.Min(minNorth, Math.Max(lowNorth, midNorth - halfNorth));
+					maxNorth = Math.Max(maxNorth, Math.Min(highNorth, midNorth + halfNorth));
+					minEast = Math.Min(minEast, Math.Max(lowEast, midEast - halfEast));
+					maxEast = Math.Max(maxEast, Math.Min(highEast, midEast + halfEast));
 				}
 				else if (r.T[i] >= from)
 				{
-					grow = 0.0;
-					other = i;
+					minNorth = Math.Min(minNorth, r.N[i]);
+					maxNorth = Math.Max(maxNorth, r.N[i]);
+					minEast = Math.Min(minEast, r.E[i]);
+					maxEast = Math.Max(maxEast, r.E[i]);
 				}
-				else
-				{
-					continue;
-				}
-
-				minNorth = Math.Min(minNorth, Math.Min(r.N[i], r.N[other]) - grow);
-				maxNorth = Math.Max(maxNorth, Math.Max(r.N[i], r.N[other]) + grow);
-				minEast = Math.Min(minEast, Math.Min(r.E[i], r.E[other]) - grow);
-				maxEast = Math.Max(maxEast, Math.Max(r.E[i], r.E[other]) + grow);
 			}
 
 			var margin = (speed * (KnotCount * KnotSeconds) + SeamWidth) * KelvinWake.TanOuter + KelvinWake.EdgeMinimum + 2 * SeamWidth + ReachSlack;
@@ -466,6 +545,27 @@ namespace FerrySim.Core.Sea
 			_coarseMaxNorth[v] = maxNorth + margin;
 			_coarseMinEast[v] = minEast - margin;
 			_coarseMaxEast[v] = maxEast + margin;
+		}
+
+		/// <summary>
+		/// The half extents, north and east, of the box around the ellipse with foci (<paramref name="n0"/>,
+		/// <paramref name="e0"/>) and (<paramref name="n1"/>, <paramref name="e1"/>) and semi-major axis
+		/// <paramref name="semiMajor"/>: the points whose distances to the two foci sum to at most twice it. Slack covers
+		/// rounding; a semi-major axis shorter than half the focal distance (never, with the speed bound's margins) gives the
+		/// box of the circle around the foci.
+		/// </summary>
+		private static void Ellipse(double n0, double e0, double n1, double e1, double semiMajor, out double halfNorth, out double halfEast)
+		{
+			var dn = n1 - n0;
+			var de = e1 - e0;
+			var focal = Math.Sqrt(dn * dn + de * de);
+			var a = Math.Max(semiMajor, 0.5 * focal) + ReachSlack;
+			var c = 0.5 * focal;
+			var b2 = a * a - c * c;
+			var un2 = focal > 0 ? dn / focal * (dn / focal) : 1.0;
+			var ue2 = focal > 0 ? de / focal * (de / focal) : 1.0;
+			halfNorth = Math.Sqrt(a * a * un2 + b2 * (1.0 - un2));
+			halfEast = Math.Sqrt(a * a * ue2 + b2 * (1.0 - ue2));
 		}
 
 		/// <summary>
@@ -570,34 +670,46 @@ namespace FerrySim.Core.Sea
 		private bool Outside(int v, double north, double east, double reach) =>
 			north < _minNorth[v] - reach || north > _maxNorth[v] + reach || east < _minEast[v] - reach || east > _maxEast[v] + reach;
 
-		/// <summary>Builds vessel <paramref name="v"/>'s polyline at <paramref name="packTime"/>; false when it has no segment.</summary>
+		/// <summary>
+		/// Vessel <paramref name="v"/>'s polyline at <paramref name="packTime"/> (its knots ready for <paramref name="window"/>),
+		/// built once per pack time: the same knots and head give the same bits however often it is rebuilt. False when it has no
+		/// segment.
+		/// </summary>
 		private bool Polyline(int v, double packTime, double window, out int points)
 		{
-			points = 0;
+			if (_polylineTime[v] == packTime)
+			{
+				points = _polylinePoints[v];
+				return points > 0;
+			}
+
+			_polylineTime[v] = packTime;
+			_polylinePoints[v] = points = 0;
 			if (!_replay.TrySample(v, packTime, out var head))
 			{
 				return false;
 			}
 
 			var first = v * KnotCount;
-			_north[0] = head.North;
-			_east[0] = head.East;
-			_age[0] = 0.0;
-			_speed[0] = head.SpeedOverGround;
-			_along[0] = 0.0;
+			var b = v * TrackPoints;
+			_north[b] = head.North;
+			_east[b] = head.East;
+			_age[b] = 0.0;
+			_speed[b] = head.SpeedOverGround;
+			_along[b] = 0.0;
 			var chord = Distance(head.North, head.East, _knotNorth[first], _knotEast[first]);
 			var n = _knots[v];
 			for (var j = 0; j < n; j++)
 			{
 				var i = first + j;
-				_north[j + 1] = _knotNorth[i];
-				_east[j + 1] = _knotEast[i];
-				_age[j + 1] = packTime - (window - j * KnotSeconds);
-				_speed[j + 1] = _knotSpeed[i];
-				_along[j + 1] = chord + _knotAlong[i];
+				_north[b + j + 1] = _knotNorth[i];
+				_east[b + j + 1] = _knotEast[i];
+				_age[b + j + 1] = packTime - (window - j * KnotSeconds);
+				_speed[b + j + 1] = _knotSpeed[i];
+				_along[b + j + 1] = chord + _knotAlong[i];
 			}
 
-			points = n + 1;
+			_polylinePoints[v] = points = n + 1;
 			return true;
 		}
 
@@ -612,16 +724,17 @@ namespace FerrySim.Core.Sea
 		private double At(int v, int points, double north, double east)
 		{
 			var segments = points - 1;
+			var b = v * TrackPoints;
 			var nearest2 = double.PositiveInfinity;
 			var nearest = 0;
 			for (var j = 0; j < segments; j++)
 			{
-				var dn = _north[j + 1] - _north[j];
-				var de = _east[j + 1] - _east[j];
-				var rn = north - _north[j];
-				var re = east - _east[j];
+				var dn = _north[b + j + 1] - _north[b + j];
+				var de = _east[b + j + 1] - _east[b + j];
+				var rn = north - _north[b + j];
+				var re = east - _east[b + j];
 				var length2 = dn * dn + de * de;
-				var length = _along[j + 1] - _along[j];
+				var length = _along[b + j + 1] - _along[b + j];
 				var s = length2 > 0 ? (rn * dn + re * de) / length2 : 0.0;
 				var clamped = s < 0.0 ? 0.0 : s > 1.0 ? 1.0 : s;
 				var qn = rn - clamped * dn;
@@ -635,6 +748,11 @@ namespace FerrySim.Core.Sea
 					nearest2 = d2;
 					nearest = j;
 				}
+			}
+
+			if (nearest2 >= Clearance2(b, points))
+			{
+				return 0.0;
 			}
 
 			var reach = Math.Sqrt(nearest2) + SeamWidth;
@@ -672,20 +790,62 @@ namespace FerrySim.Core.Sea
 			return sum / weights;
 		}
 
+		/// <summary>
+		/// The squared distance from the track (polyline at <paramref name="b"/>) at and beyond which its wake is exactly zero.
+		/// A segment shares in the wake at a point only through its line's foot within <see cref="SeamWidth"/> of its ends,
+		/// where the distance astern is at most the track's length plus the seam width, and the point is off that line by more
+		/// than sqrt(nearest² − seam²); the nearest point's own wake is off by the nearest distance. The Kelvin pattern
+		/// (<see cref="KelvinWake.Elevation"/>) is zero beyond its outer edge, tan(half angle + edge width) times the distance
+		/// astern, or <see cref="KelvinWake.EdgeMinimum"/> beyond the inner edge where that is wider. Slack covers rounding.
+		/// </summary>
+		private double Clearance2(int b, int points)
+		{
+			var outer = (_along[b + points - 1] + SeamWidth) * KelvinWake.TanOuter + KelvinWake.EdgeMinimum + ReachSlack;
+			return outer * outer + SeamWidth * SeamWidth;
+		}
+
+		/// <summary>
+		/// True when vessel <paramref name="v"/>'s wake is zero everywhere within <paramref name="reach"/> of the point: its
+		/// track is farther from the point than the clearance (<see cref="Clearance2"/>) plus the reach. One pass over the
+		/// segments for all of a stencil's points.
+		/// </summary>
+		private bool Clear(int v, int points, double north, double east, double reach)
+		{
+			var b = v * TrackPoints;
+			var nearest2 = double.PositiveInfinity;
+			for (var j = b; j < b + points - 1; j++)
+			{
+				var dn = _north[j + 1] - _north[j];
+				var de = _east[j + 1] - _east[j];
+				var rn = north - _north[j];
+				var re = east - _east[j];
+				var length2 = dn * dn + de * de;
+				var s = length2 > 0 ? (rn * dn + re * de) / length2 : 0.0;
+				var clamped = s < 0.0 ? 0.0 : s > 1.0 ? 1.0 : s;
+				var qn = rn - clamped * dn;
+				var qe = re - clamped * de;
+				nearest2 = Math.Min(nearest2, qn * qn + qe * qe);
+			}
+
+			var beyond = Math.Sqrt(nearest2) - reach;
+			return beyond > 0 && beyond * beyond >= Clearance2(b, points);
+		}
+
 		/// <summary>The wake from the point a fraction <paramref name="s"/> along segment <paramref name="j"/>'s line (0 to 1 on the segment).</summary>
 		private double Wake(int v, int j, double s, double north, double east)
 		{
-			var age = _age[j] + s * (_age[j + 1] - _age[j]);
+			var b = v * TrackPoints;
+			var age = _age[b + j] + s * (_age[b + j + 1] - _age[b + j]);
 			if (!(age < AgeLimit))
 			{
 				return 0.0;
 			}
 
-			var fn = _north[j] + s * (_north[j + 1] - _north[j]);
-			var fe = _east[j] + s * (_east[j + 1] - _east[j]);
+			var fn = _north[b + j] + s * (_north[b + j + 1] - _north[b + j]);
+			var fe = _east[b + j] + s * (_east[b + j + 1] - _east[b + j]);
 			var offset = Math.Sqrt((north - fn) * (north - fn) + (east - fe) * (east - fe));
-			return KelvinWake.Elevation(_along[j] + s * (_along[j + 1] - _along[j]), offset, age,
-				_speed[j] + s * (_speed[j + 1] - _speed[j]), _length[v], _size[v]);
+			return KelvinWake.Elevation(_along[b + j] + s * (_along[b + j + 1] - _along[b + j]), offset, age,
+				_speed[b + j] + s * (_speed[b + j + 1] - _speed[b + j]), _length[v], _size[v]);
 		}
 
 		/// <summary>1 at 0, 0 from 1 on, smooth between.</summary>
