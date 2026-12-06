@@ -40,7 +40,9 @@ namespace FerrySim.World.HarborNavigation
 		public AidLights Lights { get; private set; }
 		public HarborQueryIndex Queries { get; private set; }
 		public string SelectedStopId { get; set; } = "";
-		public int BoundaryAidsOmitted { get; private set; }
+		public int BoundaryAidsOmitted => _omittedAidIds.Count;
+		private readonly List<string> _omittedAidIds = new List<string>();
+		public IReadOnlyList<string> OmittedAidIds => _omittedAidIds;
 		public int EstimatedCharacters { get; private set; }
 		private readonly List<string> _omittedSpanIds = new List<string>();
 		private readonly List<string> _edgeAnchoredSpanIds = new List<string>();
@@ -87,8 +89,17 @@ namespace FerrySim.World.HarborNavigation
 			}
 			foreach (var aid in pack.Aids)
 			{
-				if (aid.SourceId == "0226022294660032" || aid.SourceId == "02260222946E0032") { BoundaryAidsOmitted++; continue; }
-				if (!pack.Geoid.TrySample(aid.Position.North, aid.Position.East, out var datum)) throw new ArgumentException("Aid outside canonical datum: " + aid.Id);
+				if (!pack.Geoid.TrySample(aid.Position.North, aid.Position.East, out var datum))
+				{
+					// The export retains chart features in the tile margins. Only those beyond the lattice's
+					// rectangle may be omitted visually; an in-bounds masked hole remains a data fault.
+					if (OutsideDatumBounds(pack.Geoid, aid.Position))
+					{
+						_omittedAidIds.Add(aid.Id);
+						continue;
+					}
+					throw new ArgumentException("Aid outside canonical datum: " + aid.Id);
+				}
 				var host = Root(aid.Properties["name"].Text ?? aid.Id, georeference.transform);
 				StaticAnchor(host, georeference, aid.Position.North, aid.Position.East, datum);
 				var view = host.AddComponent<HarborAidView>(); view.Source = aid;
@@ -110,6 +121,14 @@ namespace FerrySim.World.HarborNavigation
 			}
 			atmosphere?.RegisterNavigationBatch(Lights, _bridgeLights);
 			Tick(0, null, SelectedStopId, atmosphere != null && atmosphere.Sun != null && atmosphere.Sun.IsNight, 0);
+		}
+
+		private static bool OutsideDatumBounds(HarborGeoidLattice geoid, HorizontalVector position)
+		{
+			var row = (position.North - geoid.OriginNorth) / geoid.CellSize;
+			var column = (position.East - geoid.OriginEast) / geoid.CellSize;
+			return !double.IsNaN(row) && !double.IsInfinity(row) && !double.IsNaN(column) && !double.IsInfinity(column)
+				&& (row < 0 || row > geoid.Rows - 1 || column < 0 || column > geoid.Columns - 1);
 		}
 
 		public void Follow(VesselSimulationRunner runner, Camera camera) { _runner = runner; _camera = camera; }

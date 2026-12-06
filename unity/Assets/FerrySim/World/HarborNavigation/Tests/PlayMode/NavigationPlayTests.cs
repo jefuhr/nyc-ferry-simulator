@@ -48,10 +48,14 @@ namespace FerrySim.World.HarborNavigation.Tests.PlayMode
 				var atmosphere = root.AddComponent<Atmosphere>(); atmosphere.Configure(sun, null);
 				var world = root.AddComponent<HarborNavigationWorld>(); world.Build(pack, geo, new DatumWater(pack), atmosphere);
 				Assert.That(world.Barges.Count, Is.EqualTo(29)); Assert.That(world.Labels.Count, Is.EqualTo(25));
-				Assert.That(world.Aids.Count, Is.EqualTo(443)); Assert.That(world.BoundaryAidsOmitted, Is.EqualTo(2));
+				Assert.That(world.Aids.Count, Is.EqualTo(437)); Assert.That(world.BoundaryAidsOmitted, Is.EqualTo(8));
+				Assert.That(world.OmittedAidIds, Is.EqualTo(new[] {
+					"enc:02260220C0DA0032", "enc:0226022294660032", "enc:02260222946E0032", "enc:02260223D9240032",
+					"enc:02260223E0270032", "enc:02260226438F0032", "enc:02260226563A0032", "enc:0226F3E99C1B20C5"
+				}));
 				Assert.That(world.EstimatedCharacters, Is.EqualTo(6)); Assert.That(world.Spans.Count, Is.EqualTo(227));
 				Assert.That(world.Queries, Is.SameAs(pack.Queries)); Assert.That(root.GetComponentsInChildren<Collider>(true), Is.Empty);
-				var report = new System.Text.StringBuilder("barges=29 labels=25 aids=443 spans=227 estimated_characters=6\ninstrument=GC.Alloc current thread; bytes unavailable in editor Mono\n");
+				var report = new System.Text.StringBuilder("barges=29 labels=25 aids=437 spans=227 estimated_characters=6\ninstrument=GC.Alloc current thread; bytes unavailable in editor Mono\n");
 				foreach (var mode in new[] { "day", "night", "fog" })
 				{
 					sun.SetUtc(new DateTime(2026, 6, 15, mode == "night" ? 4 : 16, 0, 0, DateTimeKind.Utc));
@@ -69,7 +73,7 @@ namespace FerrySim.World.HarborNavigation.Tests.PlayMode
 					Assert.That(count, Is.Zero, mode + ": changing tide, labels, camera visibility, aids and bridge lights");
 				}
 				var artifact = Path.GetFullPath(Path.Combine(Application.dataPath, "../../artifacts/harbor-review-fixes")); Directory.CreateDirectory(artifact);
-				File.WriteAllText(Path.Combine(artifact, "navigation-real-pack.txt"), report + "omitted=" + string.Join(",", world.OmittedSpanIds) + "\nedge_anchored=" + string.Join(",", world.EdgeAnchoredSpanIds));
+				File.WriteAllText(Path.Combine(artifact, "navigation-real-pack.txt"), report + "omitted_aids=" + string.Join(",", world.OmittedAidIds) + "\nomitted=" + string.Join(",", world.OmittedSpanIds) + "\nedge_anchored=" + string.Join(",", world.EdgeAnchoredSpanIds));
 			}
 			finally { UnityEngine.Object.DestroyImmediate(root); }
 		}
