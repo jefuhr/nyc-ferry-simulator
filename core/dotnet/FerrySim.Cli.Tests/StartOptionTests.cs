@@ -80,6 +80,19 @@ namespace FerrySim.Cli.Tests
 			}
 		}
 
+		[TestCase(-20000, 20000)]
+		[TestCase(16000, -8000)]
+		public void ExpandedHarborCorners_AreWithinTheCliStartRange(double north, double east)
+		{
+			using var scratch = new TestSupport.ScratchDirectory();
+			var factory = new FakeFactory();
+			var (code, _, stderr) = TestSupport.Run(factory, "maneuver", "pivot", "--vessel", Vessel, "--out", scratch.File("p.csv"),
+				"--start-north-m", north.ToString(CultureInfo.InvariantCulture), "--start-east-m", east.ToString(CultureInfo.InvariantCulture));
+			Assert.That(code, Is.EqualTo(0), stderr);
+			Assert.That(factory.Initials[0].North, Is.EqualTo(north));
+			Assert.That(factory.Initials[0].East, Is.EqualTo(east));
+		}
+
 		[TestCase("--start-north-m", "10")]
 		[TestCase("--start-east-m", "10")]
 		[TestCase("--start-lat", "40.7")]

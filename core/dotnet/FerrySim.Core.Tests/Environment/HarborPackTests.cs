@@ -55,7 +55,7 @@ namespace FerrySim.Core.Tests.Env
 				Assert.That(pack.Region, Is.EqualTo("harbor"));
 				Assert.That(pack.CurrentField, Is.Null, "the harbor has no current field yet");
 				Assert.That(new DataEnvironment(pack, pack.EpochUtc).CurrentField, Is.TypeOf<StationBlendCurrentField>());
-				Assert.That(pack.Depth.Grids.Count, Is.EqualTo(29));
+				Assert.That(pack.Depth.Grids.Count, Is.EqualTo(53));
 				depthDigest = depthDigest ?? pack.Depth.Digest;
 				Assert.That(pack.Depth.Digest, Is.EqualTo(depthDigest), "one depth set for every day");
 				report.Append($"| {pack.Date} | `{pack.Digest}` | `{pack.Depth.Digest}` | {pack.Depth.Grids.Count} | {pack.CurrentStations.Count} | " +
