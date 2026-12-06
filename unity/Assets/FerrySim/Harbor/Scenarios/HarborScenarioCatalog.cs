@@ -32,7 +32,7 @@ namespace FerrySim.Harbor
 	/// face or another day, and no GTFS stop position is used as a pose.</item>
 	/// <item>Depth comes from the harbor's own pack under the whole hull: a start aground (negative under-keel clearance) is
 	/// refused, and the picker warns below 0.3 m, exactly as the slice does. One day's environment stays resident at a time:
-	/// the harbor's depth set is 74 MB, so the 28 days are never kept together.</item>
+	/// the expanded harbor's depth set covers 53 grids, so the 28 days are never kept together.</item>
 	/// <item>Every harbor day's <see cref="ScenarioDay.CurrentMethod"/> is <see cref="CurrentMethod"/>; traffic is available when
 	/// the build has the day's traffic pack.</item>
 	/// </list>

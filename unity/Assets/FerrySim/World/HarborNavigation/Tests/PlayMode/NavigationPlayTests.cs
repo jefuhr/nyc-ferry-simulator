@@ -47,11 +47,11 @@ namespace FerrySim.World.HarborNavigation.Tests.PlayMode
 				var sun = root.AddComponent<SunController>();
 				var atmosphere = root.AddComponent<Atmosphere>(); atmosphere.Configure(sun, null);
 				var world = root.AddComponent<HarborNavigationWorld>(); world.Build(pack, geo, new DatumWater(pack), atmosphere);
-				Assert.That(world.Barges.Count, Is.EqualTo(28)); Assert.That(world.Labels.Count, Is.EqualTo(24));
-				Assert.That(world.Aids.Count, Is.EqualTo(285)); Assert.That(world.BoundaryAidsOmitted, Is.EqualTo(2));
-				Assert.That(world.EstimatedCharacters, Is.EqualTo(5)); Assert.That(world.Spans.Count, Is.EqualTo(193));
+				Assert.That(world.Barges.Count, Is.EqualTo(29)); Assert.That(world.Labels.Count, Is.EqualTo(25));
+				Assert.That(world.Aids.Count, Is.EqualTo(443)); Assert.That(world.BoundaryAidsOmitted, Is.EqualTo(2));
+				Assert.That(world.EstimatedCharacters, Is.EqualTo(6)); Assert.That(world.Spans.Count, Is.EqualTo(227));
 				Assert.That(world.Queries, Is.SameAs(pack.Queries)); Assert.That(root.GetComponentsInChildren<Collider>(true), Is.Empty);
-				var report = new System.Text.StringBuilder("barges=28 labels=24 aids=285 spans=193 estimated_characters=5\ninstrument=GC.Alloc current thread; bytes unavailable in editor Mono\n");
+				var report = new System.Text.StringBuilder("barges=29 labels=25 aids=443 spans=227 estimated_characters=6\ninstrument=GC.Alloc current thread; bytes unavailable in editor Mono\n");
 				foreach (var mode in new[] { "day", "night", "fog" })
 				{
 					sun.SetUtc(new DateTime(2026, 6, 15, mode == "night" ? 4 : 16, 0, 0, DateTimeKind.Utc));

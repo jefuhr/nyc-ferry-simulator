@@ -40,11 +40,11 @@ namespace FerrySim.World.Landings.Tests
 		[TearDown] public void Cleanup() => Object.DestroyImmediate(_root);
 		private void Build() => _world.Build(_pack, _geo, new Water(_pack), null);
 
-		[Test] public void All24StopsAnd28SourceBargesReceiveACompleteKit()
+		[Test] public void All25StopsAnd29SourceBargesReceiveACompleteKit()
 		{
 			Build();
-			Assert.That(_pack.Stops.Count, Is.EqualTo(24));
-			Assert.That(_world.Barges.Count, Is.EqualTo(28));
+			Assert.That(_pack.Stops.Count, Is.EqualTo(25));
+			Assert.That(_world.Barges.Count, Is.EqualTo(29));
 			foreach (var stop in _pack.Stops)
 				Assert.That(_world.Barges.Any(b => b.Source.StopIds.Any(id => id.Text == stop.Id) && b.GetComponentInChildren<LandingKit>() != null), Is.True, "stop " + stop.Id);
 			foreach (var barge in _world.Barges)
