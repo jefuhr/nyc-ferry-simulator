@@ -1,0 +1,31 @@
+{
+	"note": "Estimated Atlantic openings for the enlarged harbor, seaward of the approximate Sandy Hook–Rockaway Point divide; not measured swell or a navigational boundary. Disclose as an estimate. Ordered endpoints place the covered side on the right in north/east coordinates.",
+	"ocean_segments": [
+		{
+			"latlon": [
+				[
+					40.519879653741974,
+					-73.95599788238344
+				],
+				[
+					40.51965287922527,
+					-73.77899169911441
+				]
+			],
+			"name": "southern Atlantic edge east of estimated divide"
+		},
+		{
+			"latlon": [
+				[
+					40.51965287922527,
+					-73.77899169911441
+				],
+				[
+					40.57368495348635,
+					-73.77880195790196
+				]
+			],
+			"name": "south-eastern Atlantic edge south of the Rockaway peninsula"
+		}
+	]
+}
