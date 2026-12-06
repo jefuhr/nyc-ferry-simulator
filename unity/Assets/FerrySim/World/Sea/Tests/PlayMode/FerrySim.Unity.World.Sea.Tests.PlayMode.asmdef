@@ -1,0 +1,10 @@
+{
+	"name": "FerrySim.Unity.World.Sea.Tests.PlayMode",
+	"rootNamespace": "FerrySim.World.Sea.Tests",
+	"references": ["FerrySim.Unity.World.Sea", "FerrySim.Unity.World.Sea.Testing", "FerrySim.HarborWater", "FerrySim.Core", "FerrySim.Unity.Sim", "FerrySim.Unity.World", "FerrySim.World.HarborOrigin", "CesiumForUnity", "Unity.Mathematics", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+	"includePlatforms": [],
+	"overrideReferences": true,
+	"precompiledReferences": ["nunit.framework.dll"],
+	"autoReferenced": false,
+	"defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}
