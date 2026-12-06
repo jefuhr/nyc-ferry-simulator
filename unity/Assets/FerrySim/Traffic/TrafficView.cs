@@ -42,12 +42,29 @@ namespace FerrySim.Traffic
 
 		/// <summary>
 		/// Distance from the camera beyond which traffic hulls do not bob, m. Estimate: there a 1080-line, 60° view's pixel is about
-		/// a metre across, larger than any bob, and the three sea lookups a hull costs are saved.
+		/// a metre across, larger than any bob, and the sea lookup a hull costs is saved.
 		/// </summary>
 		public const double BobRange = 1000.0;
 
 		/// <summary>Distance from the camera at which the bob starts fading out toward <see cref="BobRange"/>, m.</summary>
 		public const double BobFadeStart = 700.0;
+
+		/// <summary>
+		/// Most hulls that bob in one placement: the nearest to the camera of those in range; the rest ride flat. Caps the sea
+		/// lookups per frame where the harbor crowds (243 vessels at the real peak). Estimate: more than a view usually shows
+		/// close enough to see a bob.
+		/// </summary>
+		public const int BobLimit = 32;
+
+		// The nearest hulls to bob in the placement in hand, by distance, nearest first: preallocated, the frame allocates nothing.
+		private readonly int[] _bobHull = new int[BobLimit];
+		private readonly TrafficSample[] _bobSample = new TrafficSample[BobLimit];
+		private readonly double3[] _bobPosition = new double3[BobLimit];
+		private readonly double3[] _bobUp = new double3[BobLimit];
+		private readonly double3[] _bobNorth = new double3[BobLimit];
+		private readonly double[] _bobDistance = new double[BobLimit];
+		private readonly double[] _bobFade = new double[BobLimit];
+		private int _bobCount;
 
 		[SerializeField]
 		private VesselSimulationRunner runner;
@@ -104,7 +121,10 @@ namespace FerrySim.Traffic
 		/// <summary>Hulls drawn this frame.</summary>
 		public int ShownCount { get; private set; }
 
-		/// <summary>Harbor hulls that bobbed on <see cref="Sea"/> in the last placement (within <see cref="BobRange"/> of the camera).</summary>
+		/// <summary>
+		/// Harbor hulls that bobbed on <see cref="Sea"/> in the last placement: the nearest, up to <see cref="BobLimit"/>, within
+		/// <see cref="BobRange"/> of the camera.
+		/// </summary>
 		public int BobbedCount { get; private set; }
 
 		public int RosterCount => _built?.Pack.Vessels.Count ?? 0;
@@ -449,6 +469,9 @@ namespace FerrySim.Traffic
 			var extinction = SignalLightOptics.LightExtinction(Sun != null ? Sun.VisibilityMetres : 0);
 			var threshold = SignalLightOptics.ThresholdLux(Sun != null ? Sun.Sun.ApparentElevationDegrees : 90);
 			ActiveCount = ShownCount = BobbedCount = LightsDrawn = ActivationChanges = MissingTargets = 0;
+			_bobCount = 0;
+			var sea = Sea;
+			var waves = sea != null && !sea.IsCalm;
 			for (var vessel = 0; vessel < _hullIndices.Length; vessel++)
 			{
 				var index = _hullIndices[vessel];
@@ -478,17 +501,10 @@ namespace FerrySim.Traffic
 				var lightDistance = Math.Max(0.01, distance - hull.Length - hull.Beam - hull.Height - 2);
 				var signal = lightsOn && (!hasCamera || SignalLightOptics.Illuminance(hull.MaximumLightIntensity, lightDistance, extinction) >= threshold);
 				if (!detail && !signal) { HideHarborHull(index); continue; }
-				var sea = Sea;
-				var bob = detail && sea != null && !sea.IsCalm ? BobFade(distance) : 0.0;
-				if (bob > 0.0 && Bob(sea, hull, sample, time, bob, out var heave, out var roll, out var pitch))
-				{
-					BobbedCount++;
-					TrafficGlobeLattice.Place(_georeference, _transforms[index], position + up * heave, up, north, sample.Heading, roll, pitch);
-				}
-				else
-				{
-					TrafficGlobeLattice.Place(_georeference, _transforms[index], position, up, north, sample.Heading);
-				}
+				// Every hull is placed flat; the nearest in range are placed again with their bob after the loop.
+				TrafficGlobeLattice.Place(_georeference, _transforms[index], position, up, north, sample.Heading);
+				var bob = detail && waves ? BobFade(distance) : 0.0;
+				if (bob > 0.0) KeepNearest(index, sample, position, up, north, distance, bob);
 				hull.ShowDetail(detail);
 				hull.NavigationLights.On = lightsOn;
 				hull.Follow(sample, runner.TrafficMonitor != null && runner.TrafficMonitor.IsAlarmed(vessel),
@@ -499,6 +515,17 @@ namespace FerrySim.Traffic
 					for (var l = 0; l < hull.NavigationLights.Lights.Count; l++)
 						if (!hasCamera || hull.NavigationLights.Lights[l].RatioToThreshold(eye, extinction, threshold) >= 1) LightsDrawn++;
 			}
+
+			for (var i = 0; i < _bobCount; i++)
+			{
+				var index = _bobHull[i];
+				if (Bob(sea, _hulls[index], _bobSample[i], time, _bobFade[i], out var heave, out var roll, out var pitch))
+				{
+					BobbedCount++;
+					TrafficGlobeLattice.Place(_georeference, _transforms[index], _bobPosition[i] + _bobUp[i] * heave, _bobUp[i], _bobNorth[i], _bobSample[i].Heading, roll, pitch);
+				}
+			}
+
 			PlacedTime = time;
 			_watch.Stop();
 			LastMilliseconds = _watch.Elapsed.TotalMilliseconds;
@@ -508,29 +535,57 @@ namespace FerrySim.Traffic
 		}
 
 		/// <summary>
-		/// A shown hull's visual bob on the sea: heave from the elevation at its centre, pitch from the rise to its bow and roll
-		/// from the rise to its starboard side, all scaled by <see cref="BobScale"/> and <paramref name="fade"/>. False (no bob)
-		/// for a non-finite sea.
+		/// Keeps the hull among the <see cref="BobLimit"/> nearest seen so far in this placement, sorted by distance (insertion; ties
+		/// keep the earlier vessel).
+		/// </summary>
+		private void KeepNearest(int index, TrafficSample sample, double3 position, double3 up, double3 north, double distance, double fade)
+		{
+			if (_bobCount == BobLimit && !(distance < _bobDistance[BobLimit - 1]))
+			{
+				return;
+			}
+
+			var slot = _bobCount < BobLimit ? _bobCount++ : BobLimit - 1;
+			while (slot > 0 && distance < _bobDistance[slot - 1])
+			{
+				_bobHull[slot] = _bobHull[slot - 1];
+				_bobSample[slot] = _bobSample[slot - 1];
+				_bobPosition[slot] = _bobPosition[slot - 1];
+				_bobUp[slot] = _bobUp[slot - 1];
+				_bobNorth[slot] = _bobNorth[slot - 1];
+				_bobDistance[slot] = _bobDistance[slot - 1];
+				_bobFade[slot] = _bobFade[slot - 1];
+				slot--;
+			}
+
+			_bobHull[slot] = index;
+			_bobSample[slot] = sample;
+			_bobPosition[slot] = position;
+			_bobUp[slot] = up;
+			_bobNorth[slot] = north;
+			_bobDistance[slot] = distance;
+			_bobFade[slot] = fade;
+		}
+
+		/// <summary>
+		/// A shown hull's visual bob on the sea, from one <see cref="ISeaSurface.SampleHull"/> over its waterplane (the stencil
+		/// the physics uses): heave from the mean elevation, pitch from the slope toward the bow and roll from the slope toward
+		/// starboard, all scaled by <see cref="BobScale"/> and <paramref name="fade"/>. False (no bob) for a hull with no length
+		/// or beam, or a non-finite sea.
 		/// </summary>
 		private static bool Bob(ISeaSurface sea, TrafficHull hull, TrafficSample sample, double time, double fade, out double heave, out double roll, out double pitch)
 		{
 			heave = roll = pitch = 0.0;
-			var halfLength = 0.5 * hull.Length;
-			var halfBeam = 0.5 * hull.Beam;
-			if (!(halfLength > 0) || !(halfBeam > 0))
+			if (!(hull.Length > 0) || !(hull.Beam > 0))
 			{
 				return false;
 			}
 
-			var cos = Math.Cos(sample.Heading);
-			var sin = Math.Sin(sample.Heading);
-			var centre = sea.Elevation(sample.North, sample.East, time);
-			var bow = sea.Elevation(sample.North + halfLength * cos, sample.East + halfLength * sin, time);
-			var starboard = sea.Elevation(sample.North - halfBeam * sin, sample.East + halfBeam * cos, time);
+			sea.SampleHull(sample.North, sample.East, sample.Heading, hull.Length, hull.Beam, time, out var excitation);
 			var scale = BobScale(hull.Length) * fade;
-			heave = centre * scale;
-			pitch = Math.Atan((bow - centre) / halfLength) * scale;
-			roll = -Math.Atan((starboard - centre) / halfBeam) * scale;
+			heave = excitation.Elevation * scale;
+			pitch = Math.Atan(excitation.SlopeForward) * scale;
+			roll = -Math.Atan(excitation.SlopeStarboard) * scale;
 			return !double.IsNaN(heave + pitch + roll) && !double.IsInfinity(heave + pitch + roll);
 		}
 

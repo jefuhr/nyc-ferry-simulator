@@ -12,11 +12,14 @@ namespace FerrySim.World.Sea
 	/// <summary>
 	/// Draws the wakes of the own ship and nearby traffic (<see cref="WakeSources"/>) into a camera-centred 512 by 512 RG
 	/// half-float target covering 600 m, red the wake height (m) and green the foam (0..1), and hands it to the water through
-	/// <see cref="SeaWakeHook"/>. One preallocated mesh of one quad per source is drawn additively by a fixed
-	/// <see cref="CommandBuffer"/> run with <see cref="Graphics.ExecuteCommandBuffer"/>: no renderer feature, no change to the
-	/// URP assets. Each fragment evaluates the core's Kelvin pattern from the segments of its source's track near it
-	/// (<c>WakeRibbon.shader</c>; <see cref="WakeShaderMirror"/> is its CPU twin), so the drawn traffic wakes follow
-	/// <see cref="TrafficWakeField.Elevation"/> to well within the 5 cm of ADR 0006 at every texel.
+	/// <see cref="SeaWakeHook"/>. One preallocated mesh of pieces hugging each source's wedge (<see cref="WakeSources.Pieces"/>:
+	/// a rectangle per segment of its track and a square per knot) is drawn additively by a fixed <see cref="CommandBuffer"/>
+	/// run with <see cref="Graphics.ExecuteCommandBuffer"/>: no renderer feature, no change to the URP assets. Each source draws
+	/// at its own depth with the depth test NotEqual, so where its pieces overlap a texel is shaded and added once. Each
+	/// fragment evaluates the core's Kelvin pattern from the segments of its source's track near it (<c>WakeRibbon.shader</c>;
+	/// <see cref="WakeShaderMirror"/> is its CPU twin), so the drawn traffic wakes follow
+	/// <see cref="TrafficWakeField.Elevation"/> to well within the 5 cm of ADR 0006 at every texel. The foam is broken into
+	/// patches by the water's ripple normal map (<see cref="WaterNormalMap"/>), sampled in world coordinates.
 	/// <para>
 	/// The target's centre snaps to its own texel grid, so texels stay fixed in the world as the camera moves. Drawing uses
 	/// simulation render time, so wakes stop when the simulation is paused. Per-frame updates allocate nothing.
@@ -50,6 +53,16 @@ namespace FerrySim.World.Sea
 		private static readonly int Kelvin3Id = Shader.PropertyToID("_WakeKelvin3");
 		private static readonly int Foam0Id = Shader.PropertyToID("_WakeFoam0");
 		private static readonly int Foam1Id = Shader.PropertyToID("_WakeFoam1");
+		private static readonly int NoiseId = Shader.PropertyToID("_WakeNoise");
+		private static readonly int NoiseOriginId = Shader.PropertyToID("_WakeNoiseOrigin");
+
+		/// <summary>Period of the foam breakup in world east and north, m: a whole number of both noise tiles.</summary>
+		public const double NoisePeriod = 1000.0;
+
+		/// <summary>The noise tiles of the foam breakup, m. Estimates: patches of a few metres to tens of metres.</summary>
+		public const float NoiseTileLarge = 25f;
+
+		public const float NoiseTileSmall = 10f;
 
 		[Tooltip("FerrySim/WakeRibbon. Reference it here so player builds include it; empty: found by name.")]
 		[SerializeField] private Shader wakeShader;
@@ -57,7 +70,7 @@ namespace FerrySim.World.Sea
 		[SerializeField] private Camera viewCamera;
 
 		private readonly WakeSources _sources = new WakeSources();
-		private readonly Vector3[] _vertices = new Vector3[WakeSources.MaxSources * 4];
+		private readonly Vector3[] _vertices = new Vector3[WakeSources.MaxPieces * 4];
 		private readonly Stopwatch _watch = new Stopwatch();
 		private RenderTexture _target;
 		private Material _material;
@@ -80,8 +93,15 @@ namespace FerrySim.World.Sea
 		/// <summary>Main-thread cost of the last <see cref="Render"/>, ms.</summary>
 		public double LastMilliseconds { get; private set; }
 
-		/// <summary>True when the last <see cref="Render"/> drew at least one wake (and the hook holds the target).</summary>
+		/// <summary>
+		/// True when the last <see cref="Render"/> drew at least one wake, and so <see cref="SeaWakeHook"/> holds the target;
+		/// false (and the hook cleared) when no source is active. The water can draw from <see cref="SeaWakeHook.Active"/>, which
+		/// follows it.
+		/// </summary>
 		public bool Drawing { get; private set; }
+
+		/// <summary>Wakes drawn by the last <see cref="Render"/>, own ship included; 0 when not <see cref="Drawing"/>.</summary>
+		public int SourceCount => Drawing ? _sources.Count : 0;
 
 		public Camera ViewCamera
 		{
@@ -130,8 +150,10 @@ namespace FerrySim.World.Sea
 			Drawing = _sources.Count > 0;
 			if (Drawing)
 			{
-				_sources.Quads(_vertices, 0.5 * Size);
+				_sources.Pieces(_vertices);
 				_mesh.SetVertices(_vertices, 0, _vertices.Length);
+				_material.SetVector(NoiseOriginId, new Vector4((float)Modulo(CenterEast, NoisePeriod), (float)Modulo(CenterNorth, NoisePeriod),
+					1f / NoiseTileLarge, 1f / NoiseTileSmall));
 				_material.SetVectorArray(PointsId, _sources.PointData);
 				_material.SetVectorArray(AlongId, _sources.AlongData);
 				_material.SetVectorArray(SourceId, _sources.SourceData);
@@ -210,7 +232,8 @@ namespace FerrySim.World.Sea
 			}
 
 			var format = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RGHalf) ? RenderTextureFormat.RGHalf : RenderTextureFormat.ARGBHalf;
-			_target = new RenderTexture(Resolution, Resolution, 0, format, RenderTextureReadWrite.Linear)
+			// With a depth buffer: each source writes its own depth, so overlapping pieces of one source add once.
+			_target = new RenderTexture(Resolution, Resolution, 24, format, RenderTextureReadWrite.Linear)
 			{
 				name = "FerrySim wakes",
 				filterMode = FilterMode.Bilinear,
@@ -231,18 +254,20 @@ namespace FerrySim.World.Sea
 			_material.SetVectorArray(PointsId, _sources.PointData);
 			_material.SetVectorArray(AlongId, _sources.AlongData);
 			_material.SetVectorArray(SourceId, _sources.SourceData);
+			_material.SetTexture(NoiseId, WaterNormalMap.Get());
 
-			_mesh = new Mesh { name = "FerrySim wake quads", hideFlags = HideFlags.DontSave };
+			_mesh = new Mesh { name = "FerrySim wake pieces", hideFlags = HideFlags.DontSave };
 			_mesh.MarkDynamic();
 			_mesh.SetVertices(_vertices);
 			var slots = new Vector2[_vertices.Length];
-			var indices = new int[WakeSources.MaxSources * 6];
-			for (var slot = 0; slot < WakeSources.MaxSources; slot++)
+			var indices = new int[WakeSources.MaxPieces * 6];
+			for (var piece = 0; piece < WakeSources.MaxPieces; piece++)
 			{
-				for (var k = 0; k < 4; k++) slots[slot * 4 + k] = new Vector2(slot, 0f);
-				// Clockwise seen from above (x east, y north): south-west, north-west, north-east, south-east.
-				var v = slot * 4;
-				var i = slot * 6;
+				var slot = piece / WakeSources.PiecesPerSource;
+				for (var k = 0; k < 4; k++) slots[piece * 4 + k] = new Vector2(slot, 0f);
+				// Four corners in order around the piece; drawn with culling off.
+				var v = piece * 4;
+				var i = piece * 6;
 				indices[i] = v;
 				indices[i + 1] = v + 1;
 				indices[i + 2] = v + 2;
@@ -257,8 +282,14 @@ namespace FerrySim.World.Sea
 
 			_commands = new CommandBuffer { name = "FerrySim wakes" };
 			_commands.SetRenderTarget(_target);
-			_commands.ClearRenderTarget(false, true, Color.clear);
+			_commands.ClearRenderTarget(true, true, Color.clear);
 			_commands.DrawMesh(_mesh, Matrix4x4.identity, _material, 0, 0);
+		}
+
+		private static double Modulo(double value, double period)
+		{
+			var r = value - Math.Floor(value / period) * period;
+			return r >= period ? 0.0 : r;
 		}
 
 		private static void DestroySafely(UnityEngine.Object target)
