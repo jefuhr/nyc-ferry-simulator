@@ -1,7 +1,7 @@
 """Harbor tiles v1 grid, as the spike uses it, and each tile's local east-north-up frame.
 
 Tile (i, j) covers north in [4000 i, 4000 (i + 1)) and east in [4000 j, 4000 (j + 1)) metres of the world
-frame (docs/conventions.md), for i and j from -2 to 3. Geometry for a tile is placed in an ENU frame at the
+frame (docs/conventions.md), for i from -5 to 3 and j from -2 to 4. Geometry for a tile is placed in an ENU frame at the
 tile centre on the ellipsoid, computed through ECEF from each point's geodetic position, so Earth curvature
 is exact: about 20 m of drop across the harbor relative to the world tangent plane, under 1 m inside a tile.
 """
@@ -13,8 +13,8 @@ import numpy as np
 from ferrydata import geodesy
 
 TILE_SIZE_M = 4000.0
-TILE_MIN = -2
-TILE_MAX = 3
+I_MIN, I_MAX = -5, 3
+J_MIN, J_MAX = -2, 4
 MARGIN_M = 250.0
 
 
@@ -24,7 +24,7 @@ def tile_id(i, j):
 
 def all_tiles():
 	"""Every candidate tile, south to north, then west to east."""
-	return [(i, j) for i in range(TILE_MIN, TILE_MAX + 1) for j in range(TILE_MIN, TILE_MAX + 1)]
+	return [(i, j) for i in range(I_MIN, I_MAX + 1) for j in range(J_MIN, J_MAX + 1)]
 
 
 def owner(north, east):
@@ -33,7 +33,7 @@ def owner(north, east):
 
 
 def in_extent(i, j):
-	return TILE_MIN <= i <= TILE_MAX and TILE_MIN <= j <= TILE_MAX
+	return I_MIN <= i <= I_MAX and J_MIN <= j <= J_MAX
 
 
 def bounds(i, j):

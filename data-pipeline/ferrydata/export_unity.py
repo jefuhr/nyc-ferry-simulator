@@ -141,7 +141,7 @@ def check_unique(records):
 
 
 def export_harbor_contacts(root, destination):
-	"""Writes the harbor's contacts.json version 2 from the 29 tiles' landing files: every landing, every id once, every
+	"""Writes the harbor's contacts.json version 2 from the active tiles' landing files: every landing, every id once, every
 	segment once. Records and their order are export_contacts's, over the whole harbor; returns the records."""
 	structures, _ = harbor_structures(root)
 	records = contact_records(structures)

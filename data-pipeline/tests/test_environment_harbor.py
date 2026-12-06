@@ -85,15 +85,17 @@ def harbor_fixture(tmp_path, monkeypatch):
 			retrieved_utc='2026-01-01T00:00:00Z')
 	def payload(name, data):
 		raw(env, name, json.dumps(data))
-	for station in ('8518750', '8519483', '8516945', '8516990'):
+	for station in ('8518750', '8519483', '8516945', '8516990', '8531680', '8517201'):
 		payload(f'station_{station}.json', {'stations': [dict(id=station, name=station, lat=40.7, lng=-74.015)]})
 		payload(f'datums_{station}.json', {'datums': [] if station == '8519483' else [{'name': 'NAVD88'}]})
 	times = [(series.epoch(DAY) + timedelta(seconds=t)).strftime('%Y-%m-%d %H:%M') for t in range(-3600, 90001, 360)]
 	water = [dict(t=t, v='.5') for t in times]
-	for station in ('8518750', '8516945'):
+	for station in ('8518750', '8516945', '8531680'):
 		payload(f'water_level_{station}_{DAY}.json', {'data': water})
 	payload(f'water_level_8516990_{DAY}.json', {'error': {'message': 'No data'}})
 	payload(f'predictions_8516990_{DAY}.json', {'predictions': water})
+	payload(f'water_level_8517201_{DAY}.json', {'error': {'message': 'No data'}})
+	payload(f'predictions_8517201_{DAY}.json', {'predictions': water})
 	payload(f'wind_8518750_{DAY}.json', {'error': {'message': 'No data'}})
 	payload(f'wind_8516945_{DAY}.json', {'data': [dict(t=t, s='2', d='0', g='3') for t in times]})
 	header = 'Time, Depth, Velocity_Major, meanFloodDir, meanEbbDir, Bin\n'
@@ -167,7 +169,7 @@ def test_the_harbor_day_lists_the_tiles_stations_once_without_the_weak_ones_and_
 	assert next(s for s in metadata['current_stations'] if s['id'] == 'NYHNEW')['source'] == f'currents_NYHNEW_week_{DAY}.csv'
 	assert next(s for s in metadata['current_stations'] if s['id'] == 'NYH1920')['source'] == f'NYH1920_{DAY}.csv'
 	assert next(s for s in metadata['current_stations'] if s['id'] == 'ACTX')['derivation']['reference_station'] == 'REF'
-	assert [s['id'] for s in metadata['water_level_stations']] == ['8518750', '8516945', '8516990']
+	assert [s['id'] for s in metadata['water_level_stations']] == ['8518750', '8516945', '8516990', '8531680', '8517201']
 	assert [s['id'] for s in metadata['wind_stations']] == ['8516945']
 	assert any('ACTW (weak and variable)' in n and 'no predictions' in n for n in metadata['notes'])
 	assert any('no current field' in n and 'StationBlendCurrentField' in n for n in metadata['notes'])
@@ -216,8 +218,8 @@ def test_shared_samples_from_each_tiles_own_raster_are_refused(harbor_fixture):
 
 
 def test_the_gauges_are_the_regions_named_ones_then_any_other_a_tile_lists():
-	assert harbor.gauge_ids([dict(id='8518750'), dict(id='9999999')]) == ['8518750', '8519483', '8516945', '8516990', '9999999']
-	assert tiles.extent().water_level_stations == slices.LOWER_EAST_RIVER.water_level_stations
+	assert harbor.gauge_ids([dict(id='8518750'), dict(id='9999999')]) == ['8518750', '8519483', '8516945', '8516990', '8531680', '8517201', '9999999']
+	assert tiles.extent().water_level_stations == (*slices.LOWER_EAST_RIVER.water_level_stations, "8531680", "8517201")
 
 
 def test_the_validations_lattice_rule_is_what_the_build_wrote(harbor_fixture):
@@ -235,3 +237,19 @@ def test_the_validations_lattice_rule_is_what_the_build_wrote(harbor_fixture):
 	assert np.max(np.abs(harbor_validation.lattice_bed(n, e, 100., active, rasters) - built)) < 1e-9
 	i, j = harbor_validation.sources(np.array([100., 4000., 4000.]), np.array([100., 100., 4000.]), active)
 	assert list(zip(i.tolist(), j.tolist())) == [(0, 0), (1, 0), (0, 0)]
+
+
+def test_southern_gauges_dominate_rockaway_and_battery_is_exact():
+	# The core uses inverse-distance-squared, with exact gauge values at the gauge.
+	positions = {"8518750": (40.700554, -74.01417), "8516945": (40.8103, -73.7649),
+		"8516990": (40.793, -73.781), "8531680": (40.466944, -74.009389), "8517201": (40.645, -73.8367)}
+	selected = [sid for sid in harbor.gauge_ids([]) if sid in positions]
+	assert {"8531680", "8517201"} <= set(selected)
+	coords = np.array([geodesy.to_local(*positions[sid]) for sid in selected])
+	dist2 = np.sum((coords - geodesy.to_local(40.584228, -73.831596)) ** 2, axis=1)
+	weight = 1 / dist2
+	assert sum(w for sid, w in zip(selected, weight) if sid in ("8531680", "8517201")) / sum(weight) > .5
+	lower_bay = np.sum((coords - geodesy.to_local(40.55, -74.00)) ** 2, axis=1)
+	weight = 1 / lower_bay
+	assert weight[selected.index("8531680")] / sum(weight) > .5
+	assert np.sum((coords - geodesy.to_local(*positions["8518750"])) ** 2, axis=1)[0] == 0
