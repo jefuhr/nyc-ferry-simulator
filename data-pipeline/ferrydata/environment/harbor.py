@@ -202,7 +202,7 @@ def seabed_bins(station_ids):
 
 
 def gauge_ids(listed):
-	"""The slice's rule for gauges, over the harbor's: the region's named gauges (The Battery first), then any other
+	"""The slice's rule for gauges, over the harbor's: the region's named gauges (The Battery first, plus Sandy Hook and North Channel), then any other
 	gauge a tile lists, in id order. NAVD88 is checked when the day is built."""
 	named = list(tiles.extent().water_level_stations)
 	return named + sorted(g['id'] for g in listed if g['id'] not in named)
@@ -276,6 +276,9 @@ def build(days, log=print):
 				stats['water_levels'][station['id']] = water_stats
 		if not station_metadata['water_level_stations'] or station_metadata['water_level_stations'][0]['id'] != '8518750':
 			raise ValueError(f'{day}: required reference water gauge The Battery is unavailable')
+		missing_south = {'8531680', '8517201'} - {s['id'] for s in station_metadata['water_level_stations']}
+		if missing_south:
+			raise ValueError(f'{day}: required southern water gauges unavailable: {sorted(missing_south)}')
 		for station_id in WIND_ORDER:
 			station = inputs.station(station_id)
 			metadata, wind, station_notes, wind_stats = inputs.wind(station, day, week)

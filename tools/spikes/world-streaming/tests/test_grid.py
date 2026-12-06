@@ -2,7 +2,7 @@
 
 Failure modes guarded:
 - a point lands in the wrong tile (off-by-one at negative indices, north/east swapped);
-- the grid does not span the brief's extent (36 tiles, St. George, Bay Ridge and Ferry Point Park inside, Rockaway outside);
+- the grid does not span the brief's extent (63 tiles, St. George, Bay Ridge and Ferry Point Park inside, Rockaway inside);
 - a tile's ENU frame or its 3D Tiles transform does not map local metres back to the right place on the globe;
 - curvature is ignored (tiles placed flat in the world tangent plane).
 """
@@ -14,10 +14,10 @@ from ferrydata import geodesy
 import spike_grid as grid
 
 
-def test_extent_is_36_tiles_with_signed_ids():
+def test_extent_is_63_tiles_with_signed_ids():
 	tiles = grid.all_tiles()
-	assert len(tiles) == 36
-	assert tiles[0] == (-2, -2) and tiles[-1] == (3, 3)
+	assert len(tiles) == 63
+	assert tiles[0] == (-5, -2) and tiles[-1] == (3, 4)
 	assert grid.tile_id(-2, 3) == "tile_-2_3"
 	assert grid.tile_id(0, 0) == "tile_0_0"
 
@@ -41,9 +41,10 @@ def test_owner_edges_are_half_open():
 	assert grid.owner(3999.999, 4000.0) == (0, 1)
 
 
-def test_rockaway_is_outside():
+def test_rockaway_is_inside():
 	north, east = geodesy.to_local(40.58423, -73.83160)
-	assert not grid.in_extent(*grid.owner(float(north), float(east)))
+	assert grid.owner(float(north), float(east)) == (-4, 3)
+	assert grid.in_extent(-4, 3)
 
 
 def test_bounds_and_margin():

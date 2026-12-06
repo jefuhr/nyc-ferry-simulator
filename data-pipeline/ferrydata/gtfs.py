@@ -58,8 +58,9 @@ def landings(feed, slice_):
 	routes_by_stop = _routes_by_stop(feed)
 	rows = []
 	contains = getattr(slice_, "owns", slice_.contains)
+	ferry_ids = ferry_stop_ids(feed) if hasattr(slice_, "owns") else None
 	for stop in feed["stops"].itertuples():
-		if not contains(stop.stop_lon, stop.stop_lat):
+		if not contains(stop.stop_lon, stop.stop_lat) or (ferry_ids is not None and stop.stop_id not in ferry_ids):
 			continue
 		rows.append(
 			{

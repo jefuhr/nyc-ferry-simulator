@@ -23,7 +23,9 @@ from ferrydata.slices import LOWER_EAST_RIVER, Slice
 
 SIZE_M = 4000
 MARGIN_M = 250
-INDICES = range(-2, 4)
+I_INDICES = range(-5, 4)
+J_INDICES = range(-2, 5)
+HARBOR_GAUGES = (*LOWER_EAST_RIVER.water_level_stations, "8531680", "8517201")
 OVERLAP_TOLERANCE_M = 0.05
 # Diagnostic files are retained on disk, never hashed as products.
 BUILD_REPORT_FILES = {"build_metrics.json", "build.log"}
@@ -98,18 +100,18 @@ class Tile(Slice):
 
 
 def make_tile(i, j, enc_cells=(), margin_m=MARGIN_M):
-	if i not in INDICES or j not in INDICES:
+	if i not in I_INDICES or j not in J_INDICES:
 		raise ValueError(f"tile outside harbor extent: {i}, {j}")
 	n0, e0 = SIZE_M * i - margin_m, SIZE_M * j - margin_m
 	polygon = _square(n0, e0, SIZE_M * (i + 1) + margin_m, SIZE_M * (j + 1) + margin_m)
 	west, south, east, north = polygon.bounds
 	return Tile(f"harbor/tiles/tile_{i}_{j}", south, north, west, east, tuple(enc_cells), 0.,
-		LOWER_EAST_RIVER.water_level_stations, LOWER_EAST_RIVER.window_start,
+		HARBOR_GAUGES, LOWER_EAST_RIVER.window_start,
 		LOWER_EAST_RIVER.window_end, i, j, margin_m)
 
 
 def grid(enc_cells=()):
-	return [make_tile(i, j, enc_cells) for i in INDICES for j in INDICES]
+	return [make_tile(i, j, enc_cells) for i in I_INDICES for j in J_INDICES]
 
 
 def get_tile(identifier, enc_cells=()):
@@ -124,7 +126,7 @@ def get_tile(identifier, enc_cells=()):
 
 def owner(north, east):
 	i, j = math.floor(north / SIZE_M), math.floor(east / SIZE_M)
-	return make_tile(i, j) if i in INDICES and j in INDICES else None
+	return make_tile(i, j) if i in I_INDICES and j in J_INDICES else None
 
 
 def activity(tile, water_geometries, landing_points):
@@ -138,11 +140,11 @@ def activity(tile, water_geometries, landing_points):
 
 def extent():
 	"""Read envelope, including output overlap and a 100 m merge support halo."""
-	polygons = [make_tile(i, j, margin_m=MARGIN_M + 100).polygon for i, j in ((-2, -2), (-2, 3), (3, -2), (3, 3))]
+	polygons = [make_tile(i, j, margin_m=MARGIN_M + 100).polygon for i in (I_INDICES[0], I_INDICES[-1]) for j in (J_INDICES[0], J_INDICES[-1])]
 	west = min(p.bounds[0] for p in polygons); south = min(p.bounds[1] for p in polygons)
 	east = max(p.bounds[2] for p in polygons); north = max(p.bounds[3] for p in polygons)
 	s = LOWER_EAST_RIVER
-	return Slice("harbor", south, north, west, east, (), 0., s.water_level_stations, s.window_start, s.window_end)
+	return Slice("harbor", south, north, west, east, (), 0., HARBOR_GAUGES, s.window_start, s.window_end)
 
 
 def overlap_result(a, b, nodata_a, nodata_b, mask=None):
@@ -254,8 +256,6 @@ def _stop_inventory(feed):
 			"north_m": n, "east_m": e, "tile": tile.id if tile is not None else None}
 		if s.stop_id not in ferry_ids:
 			excluded.append({**entry, "reason": "bus shuttle stop (not served by GTFS route_type 4)"})
-		elif s.stop_id == "88":
-			excluded.append({**entry, "reason": "Rockaway intentionally excluded: open-water seas are a later milestone"})
 		else:
 			stops.append(entry)
 	return stops, excluded

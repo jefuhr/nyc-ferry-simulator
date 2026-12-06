@@ -1273,8 +1273,8 @@ def run_harbor(log=print):
 		normal = lambda value: json.loads(json.dumps(value))
 		actual_grid = [{k: e[k] for k in keys} for e in index['tiles']]
 		expected_grid = normal([{k: e[k] for k in keys} for e in expected['tiles']])
-		results.append(CheckResult('Grid and activity', actual_grid == expected_grid and len(actual_grid) == 36,
-			f"{sum(e['active'] for e in expected['tiles'])} active / 36 candidates; activity recomputed from ENC DEPARE and ferry landings"))
+		results.append(CheckResult('Grid and activity', actual_grid == expected_grid and len(actual_grid) == len(expected_grid),
+			f"{sum(e['active'] for e in expected['tiles'])} active / {len(expected_grid)} candidates; activity recomputed from ENC DEPARE and ferry landings"))
 		results.append(CheckResult('Index source inventory', index.get('stops') == expected['stops']
 			and index.get('excluded_stops') == expected['excluded_stops'] and index.get('enc_cells') == expected['enc_cells']
 			and index.get('schema') == expected['schema'] and index.get('origin_latlon') == expected['origin_latlon']
@@ -1284,8 +1284,8 @@ def run_harbor(log=print):
 		owners = [sid for e in index['tiles'] if e['active'] for sid in e['stop_ids']]
 		stops = expected['stops']
 		outside = [s['stop_id'] for s in stops if s['tile'] is None]
-		passed = len(stops) == 24 and not outside and len(owners) == len(set(owners)) == 24 and set(owners) == {s['stop_id'] for s in stops}
-		results.append(CheckResult('24 non-Rockaway ferry stops', passed, f"{len(stops)} ferry stops, {len(owners)} owners; outside extent: {outside}"))
+		passed = len(stops) == 25 and not outside and len(owners) == len(set(owners)) == 25 and set(owners) == {s['stop_id'] for s in stops}
+		results.append(CheckResult('25 ferry stops', passed, f"{len(stops)} ferry stops, {len(owners)} owners; outside extent: {outside}"))
 		active = [e for e in index['tiles'] if e['active']]
 		for entry in active:
 			tile = tiles.get_tile(entry['id'], expected['enc_cells'])

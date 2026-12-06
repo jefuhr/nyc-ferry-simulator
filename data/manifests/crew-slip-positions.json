@@ -283,6 +283,27 @@
 			]
 		},
 		{
+			"stop_id": "88",
+			"name": "Rockaway",
+			"note": "Previously not a simulator stop in v0.5",
+			"slips": [
+				{
+					"name": "North",
+					"position": [
+						40.584288,
+						-73.8313705
+					]
+				},
+				{
+					"name": "South",
+					"position": [
+						40.5841862,
+						-73.8318104
+					]
+				}
+			]
+		},
+		{
 			"stop_id": "89",
 			"name": "Astoria",
 			"slips": [
@@ -558,26 +579,5 @@
 			]
 		}
 	],
-	"other_public_landings": [
-		{
-			"name": "Rockaway",
-			"note": "Not a simulator stop in v0.5",
-			"slips": [
-				{
-					"name": "North",
-					"position": [
-						40.584288,
-						-73.8313705
-					]
-				},
-				{
-					"name": "South",
-					"position": [
-						40.5841862,
-						-73.8318104
-					]
-				}
-			]
-		}
-	]
+	"other_public_landings": []
 }

@@ -118,7 +118,7 @@ def test_grouping_is_transitive_and_reproducible():
 def test_harbor_report_audits_unknowns_indexes_hashes_and_gates_only_ferries(monkeypatch, tmp_path, route_id, exit_code):
 	from ferrydata import manifest, paths, tiles
 	monkeypatch.setattr(paths, "PROCESSED_ROOT", tmp_path)
-	stop_ids = [str(i) for i in range(24)]
+	stop_ids = [str(i) for i in range(24)] + ["88"]  # 25 ferry stops in the expanded harbor
 	entries = [{"id": tile.id, "i": tile.i, "j": tile.j, "bounds_local_m": list(tile.local_bounds),
 		"grown_bounds_local_m": list(tile.grown_local_bounds), "grown_corners_latlon": {},
 		"read_bbox_lonlat": [], "active": tile.id == "tile_0_0", "reasons": [],

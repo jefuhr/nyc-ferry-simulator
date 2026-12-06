@@ -34,7 +34,7 @@ uv run --project data-pipeline python data-pipeline/ferrydata build --harbor --t
 uv run --project data-pipeline python data-pipeline/ferrydata validate --harbor
 ```
 
-The grid has 36 candidates: north/east indices -2 through 3, 4000 m squares in the shared world tangent plane. `tile_<i>_<j>` owns north `[4000*i, 4000*(i+1))` and east `[4000*j, 4000*(j+1))`; outputs use a 250 m margin. Vector clipping follows the local square transformed through `geodesy.from_local`, rather than its larger lon/lat read envelope. Tiles are active if an ENC DEPARE intersects their square or they own a ferry stop. GTFS ferry routes (`route_type=4`) identify the 24 harbor landings; Rockaway (88) and the feed's bus shuttle stops are explicitly listed as excluded in the index.
+The grid has 63 candidates (53 active in the checksum-pinned ENC/GTFS inventory): north indices -5 through 3, east indices -2 through 4, 4000 m squares in the shared world tangent plane. `tile_<i>_<j>` owns north `[4000*i, 4000*(i+1))` and east `[4000*j, 4000*(j+1))`; outputs use a 250 m margin. Vector clipping follows the local square transformed through `geodesy.from_local`, rather than its larger lon/lat read envelope. Tiles are active if an ENC DEPARE intersects their square or they own a ferry stop. GTFS ferry routes (`route_type=4`) identify the 25 harbor landings including Rockaway (88); the feed's bus shuttle stops are explicitly listed as excluded in the index.
 
 Harbor downloads append records in `data/manifests/<source>-harbor.json` and share the existing raw source directories. Reads verify the original plus the additive manifest, rejecting conflicting pins. Original manifests and existing raw files stay unchanged: the slice's merged-depth metadata hashes those original manifests, so appending harbor entries directly to them would change the slice's output bytes. Harbor fetch never refreshes existing pinned files or catalogues and does not support `--force`.
 
@@ -200,7 +200,7 @@ Result of the build recorded in this branch: 73 passenger vessels of 25 to 31 m 
 Limitations (this roster is AIS-derived and meant to be cross-checked against the official fleet roster):
 
 - AIS has no operator field. Other 25 to 31 m passenger vessels that stop at the same landings (other ferry operators, water taxis, charter and sightseeing boats that dock at shared piers) can pass the filter. Shared landings such as Wall St/Pier 11 make this more likely.
-- NYC Ferry boats that were not in the harbor box or were not broadcasting in the four sampled weeks are missed, as are boats that report a wrong length or ship type. Boats on the Rockaway side are outside the longitude range.
+- NYC Ferry boats that were not in the harbor box or were not broadcasting in the four sampled weeks are missed, as are boats that report a wrong length or ship type.
 - Length and beam are what the crew entered into the transponder, not surveyed particulars. A modal value is used, so a persistent entry error stays.
 - Reports are one per minute, so very short stops (under a minute or two) can be missed, and a dwell is a coarse proxy for a landing call. The 75 m radius, 2 kn and 10 minute thresholds are judgement calls, not calibrated.
 - Reports with a speed over 100 kn or an invalid position are not removed beyond the sentinel handling above; the source product is already cleaned by NOAA.
@@ -275,7 +275,7 @@ Runtime contact (Unity's `LandingGeometry`, `landings.runtime_contact`) retains 
 
 ## contacts.json version 2
 
-**The harbor's file.** `export-unity --harbor` writes `data/processed/harbor/unity/contacts.json` in the same schema: all 24 harbor landings, assembled from the 29 tiles' landing files, each segment once even where tiles overlap (`export_unity.run_harbor`). The core loads it whole at a scenario's start. The slice's file is unchanged by it.
+**The harbor's file.** `export-unity --harbor` writes `data/processed/harbor/unity/contacts.json` in the same schema: all 25 harbor landings, assembled from the active tiles' landing files, each segment once even where tiles overlap (`export_unity.run_harbor`). The core loads it whole at a scenario's start. The slice's file is unchanged by it.
 
 `export-unity` writes `unity/contacts.json` from `landing_structures.geojson`; World/Import recomputes `start_ne_m`, `end_ne_m` and `water_normal_ne` through the core's `LocalTangentPlane` from the WGS84 end points and writes `World/Generated/LowerEastRiver/contacts.json`. It is still a bare JSON array with one record per segment, every version 1 field first and unchanged in meaning, so a reader that knows only version 1 still loads it: the Slice loader's version 1 gate keeps the chart- or crew-verified segments and ignores the new fields. Records are ordered by `stop_id`, then by polyline as above, then by `index`; the existing exposed runs keep their ids, end points, indices and flags.
 
@@ -436,7 +436,7 @@ fixtures. An empty survey has no overlay; the helper refuses to invent measureme
 ### Crew GPS fitting (November 2026)
 
 `python -m ferrydata.survey_fit` writes a reproducible candidate, per-slip evidence,
-leave-one-stop-out chart checks, and 24 SVG overlays under
+leave-one-stop-out chart checks, and one SVG overlay for each landing under
 `artifacts/landing-angles/`. `--write` also writes `landing-survey.json`. Run from
 `data-pipeline/` using `uv run --cache-dir .cache/uv python -m ferrydata.survey_fit`.
 It reads the committed crew slip file and cached, manifest-pinned chart products;

@@ -14,11 +14,15 @@ def point(north, east):
 
 def test_grid_ids_bounds_and_extent():
 	grid = tiles.grid()
-	assert len(grid) == 36
-	assert grid[0].id == "tile_-2_-2"
-	assert grid[-1].id == "tile_3_3"
+	assert len(grid) == 63
+	assert {t.i for t in grid} == set(range(-5, 4))
+	assert {t.j for t in grid} == set(range(-2, 5))
+	assert grid[0].id == "tile_-5_-2"
+	assert grid[-1].id == "tile_3_4"
+	corners = [tiles.make_tile(i, j, margin_m=350).bbox for i in (-5, 3) for j in (-2, 4)]
+	assert tiles.extent().bbox == (min(c[0] for c in corners), min(c[1] for c in corners), max(c[2] for c in corners), max(c[3] for c in corners))
 	assert tiles.get_tile("tile_-2_3").local_bounds == (-8000, 12000, -4000, 16000)
-	for invalid in ("tile_4_0", "tile_0_-3", "tile_01_0", "tile_x_0", "../tile_0_0"):
+	for invalid in ("tile_-6_0", "tile_0_5", "tile_4_0", "tile_0_-3", "tile_01_0", "tile_x_0", "../tile_0_0"):
 		with pytest.raises(ValueError):
 			tiles.get_tile(invalid)
 
@@ -86,7 +90,7 @@ def test_overlap_compares_only_common_footprint():
 def test_gtfs_landings_use_ownership_instead_of_margin():
 	import pandas as pd
 	p = point(100, -100)
-	feed = {"stops": pd.DataFrame([{"stop_id": "s", "stop_code": "", "stop_name": "Test",
+	feed = {"routes": pd.DataFrame([{"route_id": "r", "route_type": "4"}]), "stops": pd.DataFrame([{"stop_id": "s", "stop_code": "", "stop_name": "Test",
 		"stop_lat": p.y, "stop_lon": p.x, "wheelchair_boarding": "1"}]),
 		"stop_times": pd.DataFrame([{"trip_id": "t", "stop_id": "s"}]),
 		"trips": pd.DataFrame([{"trip_id": "t", "route_id": "r"}])}
@@ -336,3 +340,11 @@ def test_subset_build_preserves_other_tile_index(monkeypatch, tmp_path):
 	expected = {key: value for key, value in old["tiles"][1].items() if key != "metrics"}
 	assert tiles._json(tmp_path / "harbor" / "index.json")["tiles"][1] == expected
 	assert tiles._json(tmp_path / "harbor" / "build_metrics.json")["tiles"]["tile_0_1"] == old["tiles"][1]["metrics"]
+
+
+def test_rockaway_is_a_ferry_stop_in_the_pinned_feed():
+	stops, excluded = tiles._stop_inventory(tiles._feed())
+	assert len(stops) == 25
+	assert next(s for s in stops if s["stop_id"] == "88")["tile"] == "tile_-4_3"
+	assert all(s["stop_id"] != "88" for s in excluded)
+	assert [s["stop_id"] for s in gtfs.landings(tiles._feed(), tiles.get_tile("tile_-4_3"))] == ["88"]

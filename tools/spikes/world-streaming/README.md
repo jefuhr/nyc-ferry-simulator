@@ -8,7 +8,7 @@ Throwaway tooling for M3 wave 1's `world-streaming-spike`. It builds a benchmark
 
 | File | Role |
 |---|---|
-| `spike_grid.py` | the 36-tile grid (4 km squares, i north and j east from -2 to 3) and each tile's ENU frame through ECEF |
+| `spike_grid.py` | the 63-tile grid (4 km squares, i north from -5 to 3 and j east from -2 to 4) and each tile's ENU frame through ECEF |
 | `camera_path.py` | the measured path: Pier 11, up the East River to Hell Gate, back, then across the Upper Bay toward St. George, at the T-class service speed |
 | `tiles.py` | per tile, 4 x 4 chunks of 1 km at L0 (11.9 m, plus stand-in buildings) and L1 (47.6 m, plus buildings 30 m and taller). Heights come from the slice's merged raster, then cached CUDEM, then a synthetic field |
 | `glb.py` | a minimal glTF 2.0 binary writer and reader (numpy only) |

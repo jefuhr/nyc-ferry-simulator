@@ -37,6 +37,118 @@
 			"size_bytes": 79233
 		},
 		{
+			"name": "currents_LIS1038_bin15_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=LIS1038&bin=15&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:38Z",
+			"sha256": "97cdb1e22ad62aac9a6bd757d37b85078a13f8e66b69d2e58fd0dcc127d8217f",
+			"size_bytes": 80214
+		},
+		{
+			"name": "currents_LIS1038_bin15_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=LIS1038&bin=15&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:38Z",
+			"sha256": "1e61394ab79211a7e654c7f51d64d0cc38ddf7f37c331b440b65e5b28a40f4dd",
+			"size_bytes": 80359
+		},
+		{
+			"name": "currents_LIS1038_bin15_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=LIS1038&bin=15&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:39Z",
+			"sha256": "e9d1cbf165b874cdce54e5c717226680af4159b5bc8857752bb9a9f995df5056",
+			"size_bytes": 80236
+		},
+		{
+			"name": "currents_LIS1038_bin15_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=LIS1038&bin=15&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:40Z",
+			"sha256": "c3cf08fea291d608341fa752f9856205b472f833cd5fcb9cff5fabc75e79eaec",
+			"size_bytes": 80297
+		},
+		{
+			"name": "currents_LIS1038_week_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=LIS1038&begin_date=20241007&end_date=20241014&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:57Z",
+			"sha256": "1cd75aa1e79ba85086431ccd440c17262b81ee361ef5edc086cfe76f276c8765",
+			"size_bytes": 79306
+		},
+		{
+			"name": "currents_LIS1038_week_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=LIS1038&begin_date=20250113&end_date=20250120&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:57Z",
+			"sha256": "a295f03721e48b4d9c96f2c6a7e24c5014b6053f27c4268e7a6b929ace37ff16",
+			"size_bytes": 79504
+		},
+		{
+			"name": "currents_LIS1038_week_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=LIS1038&begin_date=20250414&end_date=20250421&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:57Z",
+			"sha256": "70f8e47fa2836007ac63d39af24309497874e61b9fb363087db740dea5a98ff7",
+			"size_bytes": 79349
+		},
+		{
+			"name": "currents_LIS1038_week_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=LIS1038&begin_date=20250714&end_date=20250721&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:57Z",
+			"sha256": "e2df6f857e56d0ae64b9b4fd830452576378444b35d746f94e31c820099d1573",
+			"size_bytes": 79388
+		},
+		{
+			"name": "currents_NYH1904_week_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1904&begin_date=20241007&end_date=20241014&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:58Z",
+			"sha256": "4e1b7ccea0f1df69da862680ad91fee88c811f1b6482fed22d241b2ee86eedc2",
+			"size_bytes": 79466
+		},
+		{
+			"name": "currents_NYH1904_week_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1904&begin_date=20250113&end_date=20250120&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:58Z",
+			"sha256": "34661d2ddf2d4868ef0a9a9dde0c5d47d5286adff6fbac7f064967a1957dc3ba",
+			"size_bytes": 79513
+		},
+		{
+			"name": "currents_NYH1904_week_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1904&begin_date=20250414&end_date=20250421&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:58Z",
+			"sha256": "a7ef3ff05ab624e3d634ab0ac0425f4adad94471e19173381d0424c68d7e76bd",
+			"size_bytes": 79507
+		},
+		{
+			"name": "currents_NYH1904_week_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1904&begin_date=20250714&end_date=20250721&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:59Z",
+			"sha256": "c644f9c80a7b21b2c15ea9dec63d08b24ab7779064ed28ed5ae548859963fa50",
+			"size_bytes": 79505
+		},
+		{
+			"name": "currents_NYH1905_week_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1905&begin_date=20241007&end_date=20241014&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:59Z",
+			"sha256": "45cd78a687e0cd6d5ea40a33d1db46f6a94b117e055fe80b788134d3ed0baa1c",
+			"size_bytes": 77712
+		},
+		{
+			"name": "currents_NYH1905_week_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1905&begin_date=20250113&end_date=20250120&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:59Z",
+			"sha256": "a579da9f5305cb79b9f31113101f5fb841e395c6a89379847d5302d54ae2aa0b",
+			"size_bytes": 77770
+		},
+		{
+			"name": "currents_NYH1905_week_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1905&begin_date=20250414&end_date=20250421&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:59Z",
+			"sha256": "0c0d766956537c01727fc2bf7dc5300ec69a018e53e1134abbb35eaaff2ea8ce",
+			"size_bytes": 77715
+		},
+		{
+			"name": "currents_NYH1905_week_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1905&begin_date=20250714&end_date=20250721&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:44:00Z",
+			"sha256": "2d687a866900a554efe55bba89c05d50c310a1063fac74076b149e22f8b6a520",
+			"size_bytes": 77873
+		},
+		{
 			"name": "currents_NYH1914_week_2024-10-07.csv",
 			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1914&begin_date=20241007&end_date=20241014&interval=6&time_zone=gmt&units=metric&format=csv",
 			"retrieved_utc": "2026-10-25T17:01:02Z",
@@ -261,6 +373,34 @@
 			"size_bytes": 78477
 		},
 		{
+			"name": "currents_NYH1931_week_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1931&begin_date=20241007&end_date=20241014&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:44:01Z",
+			"sha256": "15bcfc46a949b400cbf7f1802c3916e6fdb91bd202b058cf2a52259a05afebab",
+			"size_bytes": 77600
+		},
+		{
+			"name": "currents_NYH1931_week_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1931&begin_date=20250113&end_date=20250120&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:44:02Z",
+			"sha256": "babf8b8dcca55945667c3763abaed3166e06bc9ea36ca84f2a4519f4618b0516",
+			"size_bytes": 77717
+		},
+		{
+			"name": "currents_NYH1931_week_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1931&begin_date=20250414&end_date=20250421&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:44:02Z",
+			"sha256": "35d9a6001e463c5f513bb22e9aa17cb70c52470eebf64a317770bf81987606b0",
+			"size_bytes": 77634
+		},
+		{
+			"name": "currents_NYH1931_week_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1931&begin_date=20250714&end_date=20250721&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:44:02Z",
+			"sha256": "7587edc59fbbf000bce2570452bfc617b1da13c9cc7ec23f92e4eab258314f89",
+			"size_bytes": 77681
+		},
+		{
 			"name": "currents_NYH1934_week_2024-10-07.csv",
 			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1934&begin_date=20241007&end_date=20241014&interval=6&time_zone=gmt&units=metric&format=csv",
 			"retrieved_utc": "2026-10-25T17:01:05Z",
@@ -317,6 +457,34 @@
 			"size_bytes": 78886
 		},
 		{
+			"name": "currents_n03020_week_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=n03020&begin_date=20241007&end_date=20241014&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:44:02Z",
+			"sha256": "9f2f67b673524a5467769508cad906beb15637556e3615c7c232b8b09ce2c056",
+			"size_bytes": 74133
+		},
+		{
+			"name": "currents_n03020_week_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=n03020&begin_date=20250113&end_date=20250120&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:44:03Z",
+			"sha256": "9fa056d89d41b031180df54b84657a796934d571233fd6be1457788cb206f48f",
+			"size_bytes": 74044
+		},
+		{
+			"name": "currents_n03020_week_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=n03020&begin_date=20250414&end_date=20250421&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:44:03Z",
+			"sha256": "a4c08d30ffa670406d62540def119eca34687e454513cad1917c4b7258714f03",
+			"size_bytes": 74120
+		},
+		{
+			"name": "currents_n03020_week_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=n03020&begin_date=20250714&end_date=20250721&interval=6&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:44:03Z",
+			"sha256": "f9760c19d713444c985c51ec930da4c4159e4048973efa31b4f144f98d96362e",
+			"size_bytes": 74334
+		},
+		{
 			"name": "currents_n05010_week_2024-10-07.csv",
 			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=n05010&begin_date=20241007&end_date=20241014&interval=6&time_zone=gmt&units=metric&format=csv",
 			"retrieved_utc": "2026-10-25T17:01:05Z",
@@ -359,6 +527,13 @@
 			"size_bytes": 2219
 		},
 		{
+			"name": "datums_8517201.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8517201/datums.json?units=metric",
+			"retrieved_utc": "2026-12-06T17:42:39Z",
+			"sha256": "ac9263db9e7182c0468c6322ccf165bdac305c7cf65475fd704ce12be01b2437",
+			"size_bytes": 2208
+		},
+		{
 			"name": "datums_8518750.json",
 			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8518750/datums.json?units=metric",
 			"retrieved_utc": "2026-10-25T03:03:58Z",
@@ -371,6 +546,153 @@
 			"retrieved_utc": "2026-10-25T03:03:58Z",
 			"sha256": "cafe664f56c3bd2c938770cdf617f0f97c6f3c9db8334a5b432a76c6cb27cf5c",
 			"size_bytes": 2132
+		},
+		{
+			"name": "datums_8531680.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8531680/datums.json?units=metric",
+			"retrieved_utc": "2026-12-06T17:42:38Z",
+			"sha256": "f194040a32eae79fd167bd895e75b5a1abbb3c9164981cd0417f8d17f60eae9b",
+			"size_bytes": 2227
+		},
+		{
+			"name": "events_ACT3301_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3301&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:38Z",
+			"sha256": "9a891101aebec86e3ca331ace789c0bf2aa3c426b35f9ceaab655b63068a8c00",
+			"size_bytes": 2853
+		},
+		{
+			"name": "events_ACT3301_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3301&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:39Z",
+			"sha256": "6f109761ddff0160e05df441af26182cae91dec0d58eeda4c0cd9a87ac56ebcb",
+			"size_bytes": 2853
+		},
+		{
+			"name": "events_ACT3301_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3301&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:39Z",
+			"sha256": "0a9ce0923a00bd4dece82f6db312001b2e48afed3788faec1813a6ebe487e305",
+			"size_bytes": 2809
+		},
+		{
+			"name": "events_ACT3301_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3301&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:40Z",
+			"sha256": "11de8295723cbde55e37f657a51a53ddf49ee291ee6236ac2a09ea093aa730f3",
+			"size_bytes": 2853
+		},
+		{
+			"name": "events_ACT3321_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3321&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:40Z",
+			"sha256": "3fae17515161ea2c6170fddc0ba6ba199416edb2cdf6842843e946edc34496c3",
+			"size_bytes": 2852
+		},
+		{
+			"name": "events_ACT3321_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3321&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:40Z",
+			"sha256": "6dccee80a23a94479caef98e228d3c66baae9226058a122205f95c20ac86a2eb",
+			"size_bytes": 2809
+		},
+		{
+			"name": "events_ACT3321_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3321&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:40Z",
+			"sha256": "2fd9722358abadb5c66b833fe7f5caeb9f262ce53c79b385ad76fa0fee23b561",
+			"size_bytes": 2808
+		},
+		{
+			"name": "events_ACT3321_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3321&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:41Z",
+			"sha256": "2946def1398f0acffa9563c9f685e0875b2f7e80e1fd19b1d1779ee858be4431",
+			"size_bytes": 2808
+		},
+		{
+			"name": "events_ACT3326_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3326&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:41Z",
+			"sha256": "1b501100ce5fcb2bbbae120093ec084811b0e3416c6d25099096f9d8c7778768",
+			"size_bytes": 2808
+		},
+		{
+			"name": "events_ACT3326_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3326&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:41Z",
+			"sha256": "4dbdbb3fb59198e4135e6f1465fe2ddef21bc0224b7ed3b5bd942491723950ed",
+			"size_bytes": 2809
+		},
+		{
+			"name": "events_ACT3326_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3326&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:41Z",
+			"sha256": "23b17f220840a4b9b1782c783ca367ccb5d73dee279d1e36a188a4870c4de814",
+			"size_bytes": 2852
+		},
+		{
+			"name": "events_ACT3326_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3326&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:41Z",
+			"sha256": "5d35fe7eddde6882395c8c7f49a13257c711119cb1c5e82329f385dd854eada0",
+			"size_bytes": 2808
+		},
+		{
+			"name": "events_ACT3331_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3331&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:42Z",
+			"sha256": "dcaff599ddc55b1c9b214fcab0b34a86acf5c56a4d65aba8eb8d806288f15729",
+			"size_bytes": 2808
+		},
+		{
+			"name": "events_ACT3331_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3331&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:42Z",
+			"sha256": "2e522522ec2ca8addf915f0e7f9f880d55cccc650138c8e3f5df8bd2f8fa095c",
+			"size_bytes": 2809
+		},
+		{
+			"name": "events_ACT3331_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3331&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:42Z",
+			"sha256": "1b1826cd9d5d533de74f68ac8f50ff8637c53d9075f41557e8b599b44c6a51b0",
+			"size_bytes": 2852
+		},
+		{
+			"name": "events_ACT3331_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3331&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:42Z",
+			"sha256": "028e846e4ab64a5ee2fc769bcd8c860c96e6c94ff1041b804c5f1ed6161d119e",
+			"size_bytes": 2852
+		},
+		{
+			"name": "events_ACT3341_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3341&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:43Z",
+			"sha256": "4417a270625f8ae941b4d7f9b8499514c854a855d1a8876eaa2d5cd98db10545",
+			"size_bytes": 2932
+		},
+		{
+			"name": "events_ACT3341_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3341&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:43Z",
+			"sha256": "8389279d2f0ce52faebccaf294b86750a06a9ae1e79a3c0aadd9e81c98bbca16",
+			"size_bytes": 2933
+		},
+		{
+			"name": "events_ACT3341_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3341&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:43Z",
+			"sha256": "d063150a5f4a620d5c1f5b24c61d52cfd4febdaa60990e4f4a01c032ed9446cd",
+			"size_bytes": 2932
+		},
+		{
+			"name": "events_ACT3341_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3341&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:43Z",
+			"sha256": "bbf67e28268da8071b281a88458b2a25164b4379d846835e12256b576346d93c",
+			"size_bytes": 2932
 		},
 		{
 			"name": "events_ACT3346_bin1_2024-10-07.csv",
@@ -821,6 +1143,118 @@
 			"size_bytes": 2891
 		},
 		{
+			"name": "events_ACT3571_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3571&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:48Z",
+			"sha256": "ea8278bc8147c1a53fd1b2915839f38db90e9d2533aad5e6dbe9521d3644ff44",
+			"size_bytes": 2923
+		},
+		{
+			"name": "events_ACT3571_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3571&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:48Z",
+			"sha256": "c15b29129525d5172b49d690c4d2dc272c76ef40cdb8a950e795ff93c26720d9",
+			"size_bytes": 2916
+		},
+		{
+			"name": "events_ACT3571_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3571&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:48Z",
+			"sha256": "f5e1a7b69c645b44e57d32c17fc914668f72c5d80095e6d074b8688be223c272",
+			"size_bytes": 2924
+		},
+		{
+			"name": "events_ACT3571_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3571&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:48Z",
+			"sha256": "ca1957657644eae03b3d386504a646f7590410cce0a6f5013bd20ffe2354550c",
+			"size_bytes": 2882
+		},
+		{
+			"name": "events_ACT3596_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3596&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:49Z",
+			"sha256": "3bfee8ee57291e832ee23c0823d9db86d7ef37c12e8ba5ee550509fbe7ce04ae",
+			"size_bytes": 2894
+		},
+		{
+			"name": "events_ACT3596_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3596&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:49Z",
+			"sha256": "5706630f28915e1088147445265eba1e9411644bf22b461eba007e84424dfa31",
+			"size_bytes": 2878
+		},
+		{
+			"name": "events_ACT3596_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3596&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:49Z",
+			"sha256": "8ec8ed2fc37358baee3d91bf986f9a27dab0965a8e52ad28708327f3106e6d94",
+			"size_bytes": 2894
+		},
+		{
+			"name": "events_ACT3596_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3596&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:49Z",
+			"sha256": "e87a56a322bed3bf0d055cec35746a737de8e0bd7c5f9954609181344980edf9",
+			"size_bytes": 2943
+		},
+		{
+			"name": "events_ACT3601_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3601&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:50Z",
+			"sha256": "789ca7ddef63da8c9f32bc362457b6706fe69846bed431cb9c7001762ea37aa1",
+			"size_bytes": 2870
+		},
+		{
+			"name": "events_ACT3601_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3601&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:50Z",
+			"sha256": "52c286244172812f77008fa139e4638a8d7dd3c31432f80d17fc492db547c7f0",
+			"size_bytes": 2871
+		},
+		{
+			"name": "events_ACT3601_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3601&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:50Z",
+			"sha256": "525fd05f6548b4bad9c37f0b25b3820a586165a82b66549d933270213331daa9",
+			"size_bytes": 2870
+		},
+		{
+			"name": "events_ACT3601_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3601&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:50Z",
+			"sha256": "d6512805f775026791192aa0f7f00580275162eec73e69fe754a1e74c0775dfb",
+			"size_bytes": 2915
+		},
+		{
+			"name": "events_ACT3611_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3611&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:51Z",
+			"sha256": "e26430764e348d9be4a272489002d34793e4ce0a24c8e91f1c87fd6c0fb529e0",
+			"size_bytes": 2870
+		},
+		{
+			"name": "events_ACT3611_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3611&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:51Z",
+			"sha256": "4fb520c292ad6b69724938627cb273c224f22ef2b605c9935645cc0ca6779598",
+			"size_bytes": 2871
+		},
+		{
+			"name": "events_ACT3611_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3611&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:51Z",
+			"sha256": "ecc9f17b76e4751fee5c947f2aadb76f4acce4dda9e38597ca8a9966910cea5b",
+			"size_bytes": 2915
+		},
+		{
+			"name": "events_ACT3611_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3611&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:51Z",
+			"sha256": "6463d2628d5f4341e862857b0628d88ed9f9573cdd1763dc5ee2caa0902d65b8",
+			"size_bytes": 2870
+		},
+		{
 			"name": "events_ACT3621_bin1_2024-10-07.csv",
 			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3621&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
 			"retrieved_utc": "2026-10-25T17:01:01Z",
@@ -905,6 +1339,146 @@
 			"size_bytes": 2863
 		},
 		{
+			"name": "events_ACT3841_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3841&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:52Z",
+			"sha256": "f2c2ddded5ec5b5070ff9a2d3b7d0faacb27c7de0c881c475d515c2d7a348f21",
+			"size_bytes": 2870
+		},
+		{
+			"name": "events_ACT3841_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3841&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:52Z",
+			"sha256": "317710a8b7c63ef0f147beb408ed57a01ed65a8dd277798d1177789fab7a37eb",
+			"size_bytes": 2916
+		},
+		{
+			"name": "events_ACT3841_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3841&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:52Z",
+			"sha256": "5827ed096e919ef3eec538819cab2e748aff1f58c5a9aa5d46c4841adc6f469c",
+			"size_bytes": 2916
+		},
+		{
+			"name": "events_ACT3841_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3841&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:53Z",
+			"sha256": "048c96f414db44806e4e65e88b2eab2a0d316f7939eeb13f2dce61f287934811",
+			"size_bytes": 2825
+		},
+		{
+			"name": "events_ACT3846_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3846&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:53Z",
+			"sha256": "b69635b992cc574c3fff7663b5de8130bcc85f238f342403b55ac8ce9bd52a3e",
+			"size_bytes": 2915
+		},
+		{
+			"name": "events_ACT3846_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3846&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:53Z",
+			"sha256": "101e2754a18109237264d634406af423427b82adaceaecc938ce248d3ebae79d",
+			"size_bytes": 2916
+		},
+		{
+			"name": "events_ACT3846_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3846&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:53Z",
+			"sha256": "b7d59548ea196bfec8bd96a07f20ecf6762e88475a8739fe405aa9cdeeae467c",
+			"size_bytes": 2916
+		},
+		{
+			"name": "events_ACT3846_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3846&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:54Z",
+			"sha256": "82f4be6d1eaf97a75de9fdce950bdf4feb461b6310c30cb01a00049b871253f0",
+			"size_bytes": 2870
+		},
+		{
+			"name": "events_ACT3861_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3861&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:54Z",
+			"sha256": "c892ad6b256e3424980d05097ba8a3ff643a42113531c747f9c24bd4deb9b4ac",
+			"size_bytes": 2932
+		},
+		{
+			"name": "events_ACT3861_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3861&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:54Z",
+			"sha256": "41d63c1083cd23e1be9bce323e10609150495c4daadb333e9b7653b9e4d6ab35",
+			"size_bytes": 2933
+		},
+		{
+			"name": "events_ACT3861_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3861&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:54Z",
+			"sha256": "4c8f48b5f0ab507100c3f88bf07e4cefb4e9b548c71ca0813f6fcfc91312ed8f",
+			"size_bytes": 2979
+		},
+		{
+			"name": "events_ACT3861_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3861&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:55Z",
+			"sha256": "a265a1c27f5a5cdde1b6c7891e0f50403ab6886143d2974579076be6f9499412",
+			"size_bytes": 2978
+		},
+		{
+			"name": "events_ACT3866_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3866&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:55Z",
+			"sha256": "5e40e83b095a264789344489fb300b77ed7048317759d85e72ab438fe978927b",
+			"size_bytes": 2870
+		},
+		{
+			"name": "events_ACT3866_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3866&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:55Z",
+			"sha256": "10e4ca4e192f62844ead4d984744c960e8d0837925d97cdea31a4414ffc5222d",
+			"size_bytes": 2871
+		},
+		{
+			"name": "events_ACT3866_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3866&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:55Z",
+			"sha256": "1461a4da12a749a04ee84bc412435626175c076b7acf2ed672bdc9818afdf8e7",
+			"size_bytes": 2916
+		},
+		{
+			"name": "events_ACT3866_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3866&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:56Z",
+			"sha256": "8b3834e0d89d7872b74c6f488fd794d176a5bd5abbbf632c7e59cf3df4049a97",
+			"size_bytes": 2915
+		},
+		{
+			"name": "events_ACT3876_bin1_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3876&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:56Z",
+			"sha256": "290e303860d0044f700474993bfb5ef32492a33aa2f48bfa697b73127c3882d7",
+			"size_bytes": 2932
+		},
+		{
+			"name": "events_ACT3876_bin1_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3876&bin=1&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:56Z",
+			"sha256": "348924d79025802dba2f9419648f95fef6abe03dd9afa745743516069fea6b0e",
+			"size_bytes": 2933
+		},
+		{
+			"name": "events_ACT3876_bin1_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3876&bin=1&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:56Z",
+			"sha256": "ac1a377a1f26c18e5772d27169529803db1553042c6831b844f2e0ec8b52e62d",
+			"size_bytes": 2932
+		},
+		{
+			"name": "events_ACT3876_bin1_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3876&bin=1&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:56Z",
+			"sha256": "481c3effb397444da5de73ea8c6898dc0110045f8337bd5aeaaf7fedb0fa225a",
+			"size_bytes": 2978
+		},
+		{
 			"name": "events_ACT3971_bin1_2024-10-07.csv",
 			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=ACT3971&bin=1&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
 			"retrieved_utc": "2026-10-25T17:01:02Z",
@@ -961,6 +1535,34 @@
 			"size_bytes": 2953
 		},
 		{
+			"name": "events_LIS1038_bin15_2024-10-07.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=LIS1038&bin=15&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:38Z",
+			"sha256": "3124e00fe85864ca867224a4c9807654f4baf74d668b6436f83d32c227de9c31",
+			"size_bytes": 2948
+		},
+		{
+			"name": "events_LIS1038_bin15_2025-01-13.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=LIS1038&bin=15&begin_date=20250112+16%3A00&end_date=20250120+18%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:38Z",
+			"sha256": "617d4e47ad9261caefdb2a42ed1792d7b5c50cddf729fb9a5c25f6fb60b6e8de",
+			"size_bytes": 2943
+		},
+		{
+			"name": "events_LIS1038_bin15_2025-04-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=LIS1038&bin=15&begin_date=20250413+15%3A00&end_date=20250421+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:39Z",
+			"sha256": "cf3d8c064d8239069e6ff0dc266a8c32ea259ad9ba0754fcc20b7ba13aa1d651",
+			"size_bytes": 2945
+		},
+		{
+			"name": "events_LIS1038_bin15_2025-07-14.csv",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=LIS1038&bin=15&begin_date=20250713+15%3A00&end_date=20250721+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
+			"retrieved_utc": "2026-12-06T17:43:40Z",
+			"sha256": "56e58a89702961b7ed447b2268a65fde0e8b6bd5964af0a2faf96881af63264d",
+			"size_bytes": 2998
+		},
+		{
 			"name": "events_NYH1924_bin6_2024-10-07.csv",
 			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=NYH1924&bin=6&begin_date=20241006+15%3A00&end_date=20241014+17%3A00&interval=MAX_SLACK&time_zone=gmt&units=metric&format=csv",
 			"retrieved_utc": "2026-10-25T08:58:49Z",
@@ -1015,6 +1617,41 @@
 			"retrieved_utc": "2026-10-25T08:58:56Z",
 			"sha256": "cd31469139cde92c839f9fb49244bad5c16e7af15f5520734fd56bb53ec9a7ed",
 			"size_bytes": 2894
+		},
+		{
+			"name": "offsets_ACT3301.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3301.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:37Z",
+			"sha256": "d6763337731cf033e3c731fcb92f59dec68ae5d1349424ff8c80b8f6a5f3d6b4",
+			"size_bytes": 1238
+		},
+		{
+			"name": "offsets_ACT3321.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3321.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:40Z",
+			"sha256": "109ada0319834d64a5c75cfffbe9459bee39406c8f53b6e140e475f81b3d18db",
+			"size_bytes": 1230
+		},
+		{
+			"name": "offsets_ACT3326.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3326.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:41Z",
+			"sha256": "78b444bf21ab66fcf29661ca07acbe8948cbd2f7561c44adbb63089b0ad37893",
+			"size_bytes": 1230
+		},
+		{
+			"name": "offsets_ACT3331.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3331.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:42Z",
+			"sha256": "6959f1d51378457dbd66cf523bc90cd77374025102bd19b775c87b53216592c5",
+			"size_bytes": 1242
+		},
+		{
+			"name": "offsets_ACT3341.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3341.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:43Z",
+			"sha256": "50ea7e22fe5bded778fd165e1959cc6c66877f1d64eeb8ff6010cf28d1b6061e",
+			"size_bytes": 1255
 		},
 		{
 			"name": "offsets_ACT3346.json",
@@ -1129,6 +1766,34 @@
 			"size_bytes": 1231
 		},
 		{
+			"name": "offsets_ACT3571.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3571.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:48Z",
+			"sha256": "43dd32f9004ba111650a35dfaf6e83c0531a94aa39d04fcca4579423689a14c9",
+			"size_bytes": 1244
+		},
+		{
+			"name": "offsets_ACT3596.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3596.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:49Z",
+			"sha256": "bcf1e66a861c4147cacc2229bfd70df847d4b6552b58565c57eac025761d388a",
+			"size_bytes": 1247
+		},
+		{
+			"name": "offsets_ACT3601.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3601.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:50Z",
+			"sha256": "cad6fd708403d11f3bbb9e4e3dc8c974e1cc261cf43ab5481166a3d50f00e141",
+			"size_bytes": 1246
+		},
+		{
+			"name": "offsets_ACT3611.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3611.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:50Z",
+			"sha256": "15604ce2ec884f32b30574c98fe6160a2abef03e6b1e27617c91a1009dbeb4ac",
+			"size_bytes": 1243
+		},
+		{
 			"name": "offsets_ACT3621.json",
 			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3621.json?expand=currentpredictionoffsets&units=metric",
 			"retrieved_utc": "2026-10-25T17:01:01Z",
@@ -1148,6 +1813,41 @@
 			"retrieved_utc": "2026-10-25T17:01:01Z",
 			"sha256": "a3b65127ef3a6da5c6eb2f7b103f8b37081e16163dc4e1a4ccf721f15c19730a",
 			"size_bytes": 1213
+		},
+		{
+			"name": "offsets_ACT3841.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3841.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:52Z",
+			"sha256": "c5dd36788f5cad261cdd171a1e2cac409cbbde2dc1844bbbcea55f1c443962f0",
+			"size_bytes": 1262
+		},
+		{
+			"name": "offsets_ACT3846.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3846.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:53Z",
+			"sha256": "9f27b7b97b86eb8461a05ae0b9900a0c1dc95a224010a2362a44f03aa0a1d2ca",
+			"size_bytes": 1264
+		},
+		{
+			"name": "offsets_ACT3861.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3861.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:54Z",
+			"sha256": "d40cba36474069e3b3d4169f945fac633c95ccaf85f5ce44921420a0ca13682b",
+			"size_bytes": 1262
+		},
+		{
+			"name": "offsets_ACT3866.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3866.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:55Z",
+			"sha256": "7c5883d1c02548c6d166337b350d20765c60af8a2d540c55a28566486f001b09",
+			"size_bytes": 1257
+		},
+		{
+			"name": "offsets_ACT3876.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT3876.json?expand=currentpredictionoffsets&units=metric",
+			"retrieved_utc": "2026-12-06T17:43:56Z",
+			"sha256": "30f33846eb79edb7acee48be6fa636fa5952f0b9a4311d0e19fcb754e779d3eb",
+			"size_bytes": 1253
 		},
 		{
 			"name": "offsets_ACT3971.json",
@@ -1185,6 +1885,34 @@
 			"size_bytes": 65307
 		},
 		{
+			"name": "predictions_8517201_2024-10-07.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=8517201&begin_date=20241007+03%3A00&end_date=20241014+05%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD&interval=6",
+			"retrieved_utc": "2026-12-06T17:42:39Z",
+			"sha256": "36b8632094750f4b9e2689e2f1fb756877b8522c866fbec0384f0317adee6879",
+			"size_bytes": 65415
+		},
+		{
+			"name": "predictions_8517201_2025-01-13.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=8517201&begin_date=20250113+04%3A00&end_date=20250120+06%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD&interval=6",
+			"retrieved_utc": "2026-12-06T17:42:40Z",
+			"sha256": "186f591dbddcacfd5c642aeffd40133cfe78600322d8dd5b6dd69063ad6e0787",
+			"size_bytes": 65476
+		},
+		{
+			"name": "predictions_8517201_2025-04-14.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=8517201&begin_date=20250414+03%3A00&end_date=20250421+05%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD&interval=6",
+			"retrieved_utc": "2026-12-06T17:42:40Z",
+			"sha256": "7ba6079d1c86bd4b8a2ac1098aa8f9a4f9a3c4a897e784d29ccd62edc5af1cf0",
+			"size_bytes": 65412
+		},
+		{
+			"name": "predictions_8517201_2025-07-14.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=8517201&begin_date=20250714+03%3A00&end_date=20250721+05%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD&interval=6",
+			"retrieved_utc": "2026-12-06T17:42:40Z",
+			"sha256": "6980b6d070df30a29a37ab4e6a01be7b38d5b38fb2b7a351d26feaba319fde4b",
+			"size_bytes": 65406
+		},
+		{
 			"name": "station_8516945.json",
 			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8516945.json",
 			"retrieved_utc": "2026-10-25T03:03:59Z",
@@ -1199,6 +1927,13 @@
 			"size_bytes": 2634
 		},
 		{
+			"name": "station_8517201.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8517201.json",
+			"retrieved_utc": "2026-12-06T17:42:39Z",
+			"sha256": "16b81ee2422349ad185fb4647272ed480ad18f15ad8213c9a85b559ff6fee81e",
+			"size_bytes": 2628
+		},
+		{
 			"name": "station_8518750.json",
 			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8518750.json",
 			"retrieved_utc": "2026-10-25T03:03:58Z",
@@ -1211,6 +1946,13 @@
 			"retrieved_utc": "2026-10-25T03:03:58Z",
 			"sha256": "65f7fceb084b0fded47b878a535632752440a126954b11e899157be5dfc14fbd",
 			"size_bytes": 2643
+		},
+		{
+			"name": "station_8531680.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8531680.json",
+			"retrieved_utc": "2026-12-06T17:42:38Z",
+			"sha256": "ae99fdb97970edc8b59093dae724d4bef80763dade3d0740d5e86c5bc33e28ad",
+			"size_bytes": 2633
 		},
 		{
 			"name": "water_level_8516945_2024-10-07.json",
@@ -1269,6 +2011,34 @@
 			"size_bytes": 115
 		},
 		{
+			"name": "water_level_8517201_2024-10-07.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&station=8517201&begin_date=20241007+03%3A00&end_date=20241014+05%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD",
+			"retrieved_utc": "2026-12-06T17:42:39Z",
+			"sha256": "500bdf8b7540e3b178fa94711e95e7bd7633578dac4778da5faed9dc45cbfb0f",
+			"size_bytes": 115
+		},
+		{
+			"name": "water_level_8517201_2025-01-13.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&station=8517201&begin_date=20250113+04%3A00&end_date=20250120+06%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD",
+			"retrieved_utc": "2026-12-06T17:42:39Z",
+			"sha256": "500bdf8b7540e3b178fa94711e95e7bd7633578dac4778da5faed9dc45cbfb0f",
+			"size_bytes": 115
+		},
+		{
+			"name": "water_level_8517201_2025-04-14.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&station=8517201&begin_date=20250414+03%3A00&end_date=20250421+05%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD",
+			"retrieved_utc": "2026-12-06T17:42:40Z",
+			"sha256": "500bdf8b7540e3b178fa94711e95e7bd7633578dac4778da5faed9dc45cbfb0f",
+			"size_bytes": 115
+		},
+		{
+			"name": "water_level_8517201_2025-07-14.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&station=8517201&begin_date=20250714+03%3A00&end_date=20250721+05%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD",
+			"retrieved_utc": "2026-12-06T17:42:40Z",
+			"sha256": "500bdf8b7540e3b178fa94711e95e7bd7633578dac4778da5faed9dc45cbfb0f",
+			"size_bytes": 115
+		},
+		{
 			"name": "water_level_8518750_2024-10-07.json",
 			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&station=8518750&begin_date=20241007+03%3A00&end_date=20241014+05%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD",
 			"retrieved_utc": "2026-10-25T03:03:59Z",
@@ -1295,6 +2065,34 @@
 			"retrieved_utc": "2026-10-25T03:04:07Z",
 			"sha256": "9d83863f393975897059f1d5becff988525c3238e4d319a3152b1280320c3931",
 			"size_bytes": 128011
+		},
+		{
+			"name": "water_level_8531680_2024-10-07.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&station=8531680&begin_date=20241007+03%3A00&end_date=20241014+05%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD",
+			"retrieved_utc": "2026-12-06T17:42:38Z",
+			"sha256": "6d714e2fa7fe76f7292c01c9e05a553d8892a63a84264cfde90cb516511ea208",
+			"size_bytes": 127913
+		},
+		{
+			"name": "water_level_8531680_2025-01-13.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&station=8531680&begin_date=20250113+04%3A00&end_date=20250120+06%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD",
+			"retrieved_utc": "2026-12-06T17:42:38Z",
+			"sha256": "ee02a42042626f48a734e4bb6ec5c13688173d55c0f8c46d2f043ae1446cd57a",
+			"size_bytes": 128092
+		},
+		{
+			"name": "water_level_8531680_2025-04-14.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&station=8531680&begin_date=20250414+03%3A00&end_date=20250421+05%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD",
+			"retrieved_utc": "2026-12-06T17:42:39Z",
+			"sha256": "fb30e0281827b2f8c5df0ab90131720257b19504ff938c908b765ce951dda7e7",
+			"size_bytes": 128141
+		},
+		{
+			"name": "water_level_8531680_2025-07-14.json",
+			"url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&station=8531680&begin_date=20250714+03%3A00&end_date=20250721+05%3A00&time_zone=gmt&units=metric&format=json&datum=NAVD",
+			"retrieved_utc": "2026-12-06T17:42:39Z",
+			"sha256": "fe910b7b4e284d62ed875ce17d06cbb7d946a3055f3192c68ee548c241e9264c",
+			"size_bytes": 128030
 		},
 		{
 			"name": "wind_8516945_2024-10-07.json",
