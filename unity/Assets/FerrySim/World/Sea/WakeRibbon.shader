@@ -1,7 +1,10 @@
-// Draws wakes into the camera-centred wake target (WakeRenderer): one quad per source, additive, red = wake height (m),
-// green = foam (0..1). Each fragment blends the core's Kelvin pattern (KelvinWake) from the segments of its source's track
-// near it, as TrafficWakeField does. WakeShaderMirror is this shader on the CPU, operation for operation; change both together.
-// The constants come from the core through _WakeKelvin* and _WakeFoam*, set by WakeRenderer.
+// Draws wakes into the camera-centred wake target (WakeRenderer): pieces hugging each source's wedge (WakeSources.Pieces),
+// additive, red = wake height (m), green = foam (0..1). Each source draws at its own depth with ZTest NotEqual and ZWrite On,
+// so where its pieces overlap a texel is shaded and added once, whichever way the platform's depth runs. Each fragment blends
+// the core's Kelvin pattern (KelvinWake) from the segments of its source's track near it, as TrafficWakeField does.
+// WakeShaderMirror is this shader on the CPU, operation for operation, up to the foam's breakup by the ripple noise (the last
+// step, GPU only); change both together. The constants come from the core through _WakeKelvin* and _WakeFoam*, set by
+// WakeRenderer.
 Shader "Hidden/FerrySim/WakeRibbon"
 {
 	SubShader
@@ -11,8 +14,8 @@ Shader "Hidden/FerrySim/WakeRibbon"
 		Pass
 		{
 			Name "Wake"
-			ZTest Always
-			ZWrite Off
+			ZTest NotEqual
+			ZWrite On
 			Cull Off
 			Blend One One
 
@@ -29,17 +32,22 @@ Shader "Hidden/FerrySim/WakeRibbon"
 			float4 _WakeAlong[WAKE_SOURCES * WAKE_POINTS];    // x: distance astern along the track (m)
 			float4 _WakeSource[WAKE_SOURCES];                 // point count, length (m), size scale (m), beam (m)
 			float4 _WakeTransform;                            // x: 1 / half size (1/m), y: clip-space y sign, z: seam width (m)
+			float4 _WakeWindow;                               // rectangle pieces' reach past their segment's ends, window limit (m)
 			float4 _WakeKelvin0;                              // half angle, edge width (rad), tan of the outer edge, transverse share
 			float4 _WakeKelvin1;                              // amplitude coefficient, high Froude, near field, gravity
 			float4 _WakeKelvin2;                              // speed cut-off, full speed (m/s), age limit, age fade start (s)
 			float4 _WakeKelvin3;                              // shortest wave, short wave full (m), tan of the half angle, narrowest edge (m)
 			float4 _WakeFoam0;                                // foam life (s), spread, full-foam speed (m/s), cusp foam width (rad)
-			float4 _WakeFoam1;                                // cusp foam height (m), cusp foam share
+			float4 _WakeFoam1;                                // cusp crest height (m), cusp foam share
+			float4 _WakeNoiseOrigin;                          // target centre east, north modulo the noise period (m); 1 / large tile, 1 / small tile (1/m)
+			Texture2D _WakeNoise;                             // the water's ripple normal map: tangent x, y in r, g
+			SamplerState sampler_linear_repeat;
 
 			struct Attributes
 			{
 				float3 positionOS : POSITION;   // x east, y north, relative to the target centre (m)
-				float2 uv : TEXCOORD0;          // x: source slot
+				float2 uv : TEXCOORD0;          // x: source slot, y: piece
+				float2 window : TEXCOORD1;      // first and last segment, or (-1, half width) to work out here (WakeSources.Pieces)
 			};
 
 			struct Varyings
@@ -47,14 +55,65 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				float4 positionCS : SV_POSITION;
 				float2 rel : TEXCOORD0;         // north, east
 				nointerpolation float slot : TEXCOORD1;
+				nointerpolation float2 window : TEXCOORD2;
 			};
+
+			// Whether segment j may be within the seam width of the nearest segment somewhere in the rectangle around the segment
+			// from a (direction u) reaching s0..s1 along it and half across (WakeShaderMirror.SegmentNeeded).
+			bool WakeSegmentNeeded(int j, float2 a, float2 u, float s0, float s1, float halfWidth, float limit)
+			{
+				float2 r = _WakePoints[j].xy - a;
+				float2 q = _WakePoints[j + 1].xy - a;
+				float sa = r.x * u.x + r.y * u.y;
+				float sb = q.x * u.x + q.y * u.y;
+				float gs = max(0.0, max(min(sa, sb) - s1, s0 - max(sa, sb)));
+				float ha = -r.x * u.y + r.y * u.x;
+				float hb = -q.x * u.y + q.y * u.x;
+				float low = min(ha, hb);
+				float high = max(ha, hb);
+				float g0 = max(0.0, max(low + halfWidth, -halfWidth - high));
+				float g1 = max(0.0, max(low - halfWidth, halfWidth - high));
+				float least = min(sqrt(gs * gs + g0 * g0), sqrt(gs * gs + g1 * g1)) - halfWidth;
+				return least <= limit;
+			}
+
+			// The segment window of rectangle piece k of the source in slot, halfWidth to a side (WakeShaderMirror.SegmentWindow).
+			float2 WakeWindow(int slot, int k, float halfWidth)
+			{
+				int first = slot * WAKE_POINTS;
+				int last = (int)(_WakeSource[slot].x + 0.5) - 2;
+				float2 a = _WakePoints[first + k].xy;
+				float2 d = _WakePoints[first + k + 1].xy - a;
+				float segmentLength = sqrt(d.x * d.x + d.y * d.y);
+				float2 u = segmentLength > 0.0 ? d / segmentLength : float2(1.0, 0.0);
+				float s0 = -_WakeWindow.x;
+				float s1 = segmentLength + _WakeWindow.x;
+				int lo = 0;
+				[loop]
+				while (lo < last && !WakeSegmentNeeded(first + lo, a, u, s0, s1, halfWidth, _WakeWindow.y))
+				{
+					lo++;
+				}
+
+				int hi = last;
+				[loop]
+				while (hi > lo && !WakeSegmentNeeded(first + hi, a, u, s0, s1, halfWidth, _WakeWindow.y))
+				{
+					hi--;
+				}
+
+				return float2(lo, hi);
+			}
 
 			Varyings Vert(Attributes input)
 			{
 				Varyings output;
-				output.positionCS = float4(input.positionOS.x * _WakeTransform.x, input.positionOS.y * _WakeTransform.x * _WakeTransform.y, 0.5, 1.0);
+				// Each source at its own depth, exact in float and in a 16- or 24-bit depth buffer, never the cleared value.
+				output.positionCS = float4(input.positionOS.x * _WakeTransform.x, input.positionOS.y * _WakeTransform.x * _WakeTransform.y,
+					(floor(input.uv.x + 0.5) + 4.0) / 64.0, 1.0);
 				output.rel = float2(input.positionOS.y, input.positionOS.x);
 				output.slot = input.uv.x;
+				output.window = input.window.x < -0.5 ? WakeWindow((int)(input.uv.x + 0.5), (int)(input.uv.y + 0.5), input.window.y) : input.window;
 				return output;
 			}
 
@@ -139,7 +198,9 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				return amplitude * sum;
 			}
 
-			float WakeFoam(float along, float offset, float age, float speed, float length, float size, float beam)
+			// The turbulent band behind the stern, widening and thinning astern, and foam on the wave crests along the cusp lines;
+			// all fading with age.
+			float WakeFoam(float along, float offset, float age, float speed, float length, float beam, float height)
 			{
 				if (!(speed >= _WakeKelvin2.x) || !(age < _WakeKelvin2.z) || !(along > 0.0) || !(length > 0.0))
 				{
@@ -147,12 +208,22 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				}
 
 				float life = WakeSpeedFade(speed) * (1.0 - WakeSmooth(age / _WakeFoam0.x));
-				float stern = saturate(1.0 - offset / (0.5 * beam + _WakeFoam0.y * along)) * saturate(speed / _WakeFoam0.z);
+				float width = 0.5 * beam + _WakeFoam0.y * along;
+				float band = (1.0 - WakeSmooth(offset / width)) * sqrt(0.5 * beam / width) * saturate(speed / _WakeFoam0.z);
 				float angle = atan(offset / along);
 				float cusp = saturate(1.0 - abs(angle - _WakeKelvin0.x) / _WakeFoam0.w);
-				float distance = max(along, _WakeKelvin1.z * length) / length;
-				float strength = saturate(WakeCuspAmplitude(speed, length, size) / pow(distance, 1.0 / 3.0) / _WakeFoam1.x);
-				return life * max(stern, _WakeFoam1.y * cusp * strength);
+				float crest = saturate(height / _WakeFoam1.x);
+				return life * max(band, _WakeFoam1.y * cusp * crest);
+			}
+
+			// The foam broken into patches: strong foam stays whole, weaker foam keeps only where the ripple noise is high.
+			float WakeBreakup(float foam, float north, float east)
+			{
+				float2 world = float2(east, north) + _WakeNoiseOrigin.xy;
+				float a = _WakeNoise.SampleLevel(sampler_linear_repeat, world * _WakeNoiseOrigin.z, 0.0).r;
+				float b = _WakeNoise.SampleLevel(sampler_linear_repeat, world.yx * _WakeNoiseOrigin.w, 0.0).g;
+				float noise = saturate(0.5 + 1.6 * ((a - 0.5) + (b - 0.5)));
+				return foam * saturate((noise + foam - 0.6) / 0.3);
 			}
 
 			// Squared distance to segment i, its line's foot (fraction, unclamped) and how far past the segment's ends the foot lies, m.
@@ -173,9 +244,10 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				return qn * qn + qe * qe;
 			}
 
-			// Height and foam from the point a fraction s along segment i's line.
-			float2 WakeAt(float4 source, int i, float s, float north, float east)
+			// Height and foam from the point a fraction s along segment i's line, for the source in slot.
+			float2 WakeAt(int slot, int i, float s, float north, float east)
 			{
+				float4 source = _WakeSource[slot];
 				float4 p = _WakePoints[i];
 				float4 q = _WakePoints[i + 1];
 				float fn = p.x + s * (q.x - p.x);
@@ -184,7 +256,8 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				float age = p.z + s * (q.z - p.z);
 				float speed = p.w + s * (q.w - p.w);
 				float along = _WakeAlong[i].x + s * (_WakeAlong[i + 1].x - _WakeAlong[i].x);
-				return float2(WakeHeight(along, offset, age, speed, source.y, source.z), WakeFoam(along, offset, age, speed, source.y, source.z, source.w));
+				float height = WakeHeight(along, offset, age, speed, source.y, source.z);
+				return float2(height, WakeFoam(along, offset, age, speed, source.y, source.w, height));
 			}
 
 			float WakeFade(float u)
@@ -192,7 +265,23 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				return u <= 0.0 ? 1.0 : u >= 1.0 ? 0.0 : 1.0 - u * u * (3.0 - 2.0 * u);
 			}
 
-			// The segments near the fragment, blended as TrafficWakeField.At blends them.
+			// Keeps a segment that may share in the blend: up to four, in segment order, four bits each (few registers, which
+			// lets more fragments run at once).
+			void WakeKeep(inout int kept, inout uint packed, int i)
+			{
+				if (kept < 4)
+				{
+					packed |= (uint)i << (4 * kept);
+				}
+
+				kept++;
+			}
+
+			// The segments near the fragment, blended as TrafficWakeField.At blends them. Only the piece's window of segments is
+			// visited: it holds the nearest and every segment within the seam width of it at any point of the piece. The first pass
+			// finds the nearest segment and keeps, in order, every segment that could still be within the seam width of it (never
+			// fewer than the blend takes: the nearest only shrinks); the blend then visits only those, or the whole window again if
+			// more than four were kept.
 			float4 Frag(Varyings input) : SV_Target
 			{
 				int slot = (int)(input.slot + 0.5);
@@ -204,29 +293,47 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				}
 
 				int first = slot * WAKE_POINTS;
+				int lo = (int)(input.window.x + 0.5);
+				int hi = min((int)(input.window.y + 0.5), count - 2);
 				float north = input.rel.x;
 				float east = input.rel.y;
 				float seam = _WakeTransform.z;
 				float nearest2 = 3.402823e38;
-				int nearest = 0;
+				float keep2 = 3.402823e38;
+				int nearest = lo;
 				float nearestFoot = 0.0;
-				float foot;
-				float past;
+				int kept = 0;
+				uint packed = 0;
+				float4 a = _WakePoints[first + lo];
 				[loop]
-				for (int j = 0; j < WAKE_POINTS - 1; j++)
+				for (int j = lo; j <= hi; j++)
 				{
-					if (j + 1 >= count)
-					{
-						break;
-					}
-
-					float d2 = WakeSegment(first + j, north, east, foot, past);
+					float4 b = _WakePoints[first + j + 1];
+					float dn = b.x - a.x;
+					float de = b.y - a.y;
+					float rn = north - a.x;
+					float re = east - a.y;
+					float length2 = dn * dn + de * de;
+					float foot = length2 > 0.0 ? (rn * dn + re * de) / length2 : 0.0;
+					float s = saturate(foot);
+					float qn = rn - s * dn;
+					float qe = re - s * de;
+					float d2 = qn * qn + qe * qe;
 					if (d2 < nearest2)
 					{
 						nearest2 = d2;
 						nearest = j;
-						nearestFoot = saturate(foot);
+						nearestFoot = s;
+						float keep = sqrt(d2) + seam;
+						keep2 = keep * keep;
 					}
+
+					if (d2 < keep2)
+					{
+						WakeKeep(kept, packed, j);
+					}
+
+					a = b;
 				}
 
 				// Exactly zero far off the track: every candidate's foot is at least sqrt(nearest² − seam²) off its line, beyond the
@@ -243,40 +350,51 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				float2 sum = float2(0.0, 0.0);
 				float weights = 0.0;
 				float most = 0.0;
+				// One loop with one wake evaluation: the kept segments in order (or, past four, every segment of the window), then
+				// the nearest for the rest of the weight.
+				int total = kept <= 4 ? kept : hi - lo + 1;
 				[loop]
-				for (int k = 0; k < WAKE_POINTS - 1; k++)
+				for (int c = 0; c <= total; c++)
 				{
-					if (k + 1 >= count)
+					int i;
+					float foot;
+					float weight;
+					if (c < total)
 					{
-						break;
-					}
+						i = kept <= 4 ? (int)((packed >> (4 * c)) & 15u) : lo + c;
+						float past;
+						float d2 = WakeSegment(first + i, north, east, foot, past);
+						if (!(d2 < reach2) || !(past < seam))
+						{
+							continue;
+						}
 
-					float d2 = WakeSegment(first + k, north, east, foot, past);
-					if (!(d2 < reach2) || !(past < seam))
-					{
-						continue;
-					}
+						weight = WakeFade((sqrt(d2) - nearestDistance) / seam) * WakeFade(past / seam);
+						if (!(weight > 0.0))
+						{
+							continue;
+						}
 
-					float weight = WakeFade((sqrt(d2) - nearestDistance) / seam) * WakeFade(past / seam);
-					if (!(weight > 0.0))
+						most = max(most, weight);
+					}
+					else
 					{
-						continue;
+						weight = 1.0 - most;
+						if (!(weight > 0.0))
+						{
+							break;
+						}
+
+						i = nearest;
+						foot = nearestFoot;
 					}
 
 					weights += weight;
-					most = max(most, weight);
-					sum += weight * WakeAt(source, first + k, foot, north, east);
-				}
-
-				float rest = 1.0 - most;
-				if (rest > 0.0)
-				{
-					weights += rest;
-					sum += rest * WakeAt(source, first + nearest, nearestFoot, north, east);
+					sum += weight * WakeAt(slot, first + i, foot, north, east);
 				}
 
 				sum /= weights;
-				return float4(sum.x, sum.y, 0.0, 0.0);
+				return float4(sum.x, WakeBreakup(sum.y, north, east), 0.0, 0.0);
 			}
 			ENDHLSL
 		}

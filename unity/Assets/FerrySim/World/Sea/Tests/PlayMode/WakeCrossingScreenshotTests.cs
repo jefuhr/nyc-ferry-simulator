@@ -19,12 +19,12 @@ using UnityEditor.SceneManagement;
 namespace FerrySim.World.Sea.Tests
 {
 	/// <summary>
-	/// The own ship running north at 10 m/s through calm water in the Lower East River scene (loaded additively, its own water
-	/// hidden, harbor water and the sea clipmap over the open Upper Bay), with a traffic vessel crossing astern of it heading
-	/// east. Saves artifacts/unity/wake-crossing.png (no hull is drawn: the wake's apex is the own ship's position) and
-	/// wake-crossing-none.png, and checks the pixels against the same frame with no wake: foam and waves astern of the own
-	/// ship, nothing ahead of it. The clipmap needs a sea to draw, so the wind sea is almost calm
-	/// (1e-4 of the synthetic sea). Needs graphics: run without -nographics.
+	/// The own ship, a T-class hull, running north at 10 m/s through calm water in the Lower East River scene (loaded
+	/// additively, its own water hidden, harbor water and the sea clipmap over the open Upper Bay), with a traffic vessel
+	/// crossing astern of it heading east. The hull moves with the own ship's track as the wakes are drawn. Saves
+	/// artifacts/unity/wake-crossing.png and wake-crossing-none.png (the same frame with no wake), and checks the pixels: the
+	/// hull is in the shot, foam and waves astern of it, nothing ahead of it. The clipmap needs a sea to draw, so the wind sea
+	/// is almost calm (1e-4 of the synthetic sea). Needs graphics: run without -nographics.
 	/// </summary>
 	public class WakeCrossingScreenshotTests
 	{
@@ -44,6 +44,7 @@ namespace FerrySim.World.Sea.Tests
 		private HarborWaterService _water;
 		private SeaClipmap _clipmap;
 		private WakeRenderer _wakes;
+		private GameObject _hull;
 		private readonly List<UnityEngine.Object> _temporary = new List<UnityEngine.Object>();
 
 		private static string ArtifactDirectory => Path.Combine(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..")), "artifacts", "unity");
@@ -96,6 +97,10 @@ namespace FerrySim.World.Sea.Tests
 			var wakeHost = new GameObject("wakes");
 			wakeHost.transform.SetParent(_root.transform, false);
 			_wakes = wakeHost.AddComponent<WakeRenderer>();
+			var model = Resources.Load<GameObject>("FerrySimVessels/t-class/LOD0");
+			Assert.That(model, Is.Not.Null, "the T-class model (Vessels/Resources)");
+			_hull = UnityEngine.Object.Instantiate(model, _root.transform, true);
+			_hull.name = "own ship";
 		}
 
 		[UnityTearDown]
@@ -160,10 +165,12 @@ namespace FerrySim.World.Sea.Tests
 				yield return null;
 			}
 
-			// The last 70 s of the run, so the own track is full.
+			// The last 70 s of the run, so the own track is full; the hull moves with it.
 			for (var t = Time - 70; t <= Time + 1e-9; t += 0.25)
 			{
-				_wakes.Render(t, true, HullNorth - Speed * (Time - t), HullEast, Speed, cameraNorth, cameraEast);
+				var north = HullNorth - Speed * (Time - t);
+				PlaceHull(north, HullEast);
+				_wakes.Render(t, true, north, HullEast, Speed, cameraNorth, cameraEast);
 			}
 
 			Assert.That(_wakes.Drawing, Is.True);
@@ -176,6 +183,16 @@ namespace FerrySim.World.Sea.Tests
 			yield return null;
 			var without = Capture();
 			Save(without, "wake-crossing-none.png");
+			_hull.SetActive(false);
+			yield return null;
+			var bare = Capture();
+			_hull.SetActive(true);
+
+			// The hull: its own 30 m by 12 m box differs from the same frame without it.
+			var hullBox = Box(HullNorth - 15, HullNorth + 15, HullEast - 6, HullEast + 6);
+			var hullChanged = Changed(without, bare, hullBox, out _);
+			Debug.Log($"Wake crossing: hull box {hullBox} changed {hullChanged:P1} with the hull shown");
+			Assert.That(hullChanged, Is.GreaterThan(0.3), "the hull is in the shot");
 
 			// Astern: the wedge from 30 m to 140 m behind the hull. Ahead: 25 m to 120 m ahead, 40 m either side of the track.
 			var astern = Box(HullNorth - 140, HullNorth - 30, HullEast - 30, HullEast + 30);
@@ -186,6 +203,56 @@ namespace FerrySim.World.Sea.Tests
 			Assert.That(asternChanged, Is.GreaterThan(0.05), "waves and foam astern of the hull");
 			Assert.That(asternBrighter, Is.GreaterThan(0.02), "foam astern of the hull");
 			Assert.That(aheadChanged, Is.LessThan(0.002), "nothing ahead of the hull");
+		}
+
+		/// <summary>
+		/// The own ship's foam from 14 m up, 35 m off its quarter: the turbulent band and the cusp line just astern, where the wake
+		/// target's texel size shows. Saves artifacts/unity/wake-closeup-{resolution}.png and checks the band is in the shot.
+		/// </summary>
+		[UnityTest]
+		public IEnumerator CloseUp_FoamBandAndCuspLine()
+		{
+			// Only the own ship: the one traffic vessel is far out of range.
+			var traffic = new TrafficWakeField(new TrafficReplay(WakeTraffic.Pack(
+				WakeTraffic.Through(366000002, HullNorth + 5000, HullEast + 5000, 8, 0, Time, 40))), 0, -1);
+			_wakes.Configure(traffic, 26, 8, 1.5);
+			const double cameraNorth = HullNorth - 30, cameraEast = HullEast + 35;
+			_rig.CurrentMode = CameraRig.Mode.FreeFly;
+			_rig.FreeFly.SetPoseLookingAt(At(cameraNorth, cameraEast, 14), At(HullNorth - 45, HullEast, 0));
+			for (var i = 0; i < 4; i++)
+			{
+				yield return null;
+			}
+
+			for (var t = Time - 70; t <= Time + 1e-9; t += 0.25)
+			{
+				var north = HullNorth - Speed * (Time - t);
+				PlaceHull(north, HullEast);
+				_wakes.Render(t, true, north, HullEast, Speed, cameraNorth, cameraEast);
+			}
+
+			Assert.That(_wakes.Sources.Count, Is.EqualTo(1), "the own ship only");
+			yield return null;
+			var with = Capture();
+			Save(with, $"wake-closeup-{WakeRenderer.Resolution}.png");
+			SeaWakeHook.Clear();
+			yield return null;
+			var without = Capture();
+
+			// The band from 25 m to 70 m astern, 6 m either side of the track.
+			var band = Box(HullNorth - 70, HullNorth - 25, HullEast - 6, HullEast + 6);
+			var changed = Changed(with, without, band, out var brighter);
+			Debug.Log($"Wake close-up ({WakeRenderer.Resolution} texels, {WakeRenderer.Texel:F2} m each): band box {band} changed {changed:P1}, brighter {brighter:P1}");
+			Assert.That(brighter, Is.GreaterThan(0.2), "the foam band is in the shot");
+		}
+
+		/// <summary>Puts the hull's waterline origin on the water at (north, east), bow to the north.</summary>
+		private void PlaceHull(double north, double east)
+		{
+			var here = At(north, east, 0);
+			var forward = (At(north + 10, east, 0) - here).normalized;
+			var up = (At(north, east, 10) - here).normalized;
+			_hull.transform.SetPositionAndRotation(here, Quaternion.LookRotation(forward, up));
 		}
 
 		/// <summary>Screen rectangle (from the bottom left) around the projections of a world north/east box's corners.</summary>

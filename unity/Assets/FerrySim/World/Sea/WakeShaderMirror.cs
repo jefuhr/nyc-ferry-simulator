@@ -6,10 +6,12 @@ using UnityEngine;
 namespace FerrySim.World.Sea
 {
 	/// <summary>
-	/// The wake shader (<c>FerrySim/WakeRibbon</c>, <c>WakeRibbon.hlsl</c>) on the CPU, in single precision with the shader's
-	/// operations in the same order: the segments of each source's track near the point, then <see cref="KelvinWake"/>'s pattern, plus
-	/// the foam. The tests hold it to the core's <see cref="TrafficWakeField"/> and to a GPU readback of the target. A change
-	/// to either side must be made to both.
+	/// The wake shader (<c>FerrySim/WakeRibbon</c>, <c>WakeRibbon.shader</c>) on the CPU, in single precision with the
+	/// shader's operations in the same order: the segments of each source's track near the point, then
+	/// <see cref="KelvinWake"/>'s pattern, plus the foam. The tests hold it to the core's <see cref="TrafficWakeField"/> and to
+	/// a GPU readback of the target. A change to either side must be made to both. The one step it leaves out is the shader's
+	/// last: breaking the foam into patches with the ripple normal map, which only lowers foam where it is non-zero; so the
+	/// mirror's foam is the foam before that breakup.
 	/// </summary>
 	public static class WakeShaderMirror
 	{
@@ -32,11 +34,14 @@ namespace FerrySim.World.Sea
 		public const float Gravity = (float)PhysicalConstants.Gravity;
 		public const float SeamWidth = (float)TrafficWakeField.SeamWidth;
 
-		// Foam, drawn only (no parity): the turbulent wake behind the stern and breaking along the cusp lines. Estimates.
-		/// <summary>Age over which the stern's foam fades, s.</summary>
-		public const float FoamLife = 30f;
+		// Foam, drawn only (no parity): the turbulent wake behind the stern and breaking crests along the cusp lines. Estimates.
+		/// <summary>Age over which all foam fades, s.</summary>
+		public const float FoamLife = 45f;
 
-		/// <summary>Width of the stern's foam: half the beam plus this share of the distance astern.</summary>
+		/// <summary>
+		/// Half width of the turbulent band behind the stern: half the beam plus this share of the distance astern. Its foam
+		/// thins as the square root of half the beam over the half width, as the same foam spreads.
+		/// </summary>
 		public const float FoamSpread = 0.08f;
 
 		/// <summary>Speed at which the stern's foam is fully white, m/s.</summary>
@@ -45,7 +50,7 @@ namespace FerrySim.World.Sea
 		/// <summary>Half width of the foam along each cusp line, rad (1.5°).</summary>
 		public static readonly float CuspFoamWidth = 1.5f * Mathf.Deg2Rad;
 
-		/// <summary>Cusp amplitude at which the cusp foam is fully white, m.</summary>
+		/// <summary>Wave height at a crest on a cusp line at which its foam is fully white, m; troughs have none.</summary>
 		public const float CuspFoamHeight = 0.25f;
 
 		/// <summary>The cusp foam's share of full white.</summary>
@@ -72,7 +77,14 @@ namespace FerrySim.World.Sea
 		/// One source's height and foam at a point: the fragment shader's body, and <see cref="TrafficWakeField"/>'s blend of the
 		/// segments near the point (see its <c>At</c>).
 		/// </summary>
-		public static Vector2 Source(Vector4[] points, Vector4[] alongs, Vector4 source, int slot, float north, float east)
+		public static Vector2 Source(Vector4[] points, Vector4[] alongs, Vector4 source, int slot, float north, float east) =>
+			Source(points, alongs, source, slot, north, east, 0, WakeSources.Points - 2);
+
+		/// <summary>
+		/// <see cref="Source(Vector4[], Vector4[], Vector4, int, float, float)"/> visiting only segments
+		/// <paramref name="lo"/> to <paramref name="hi"/>, as the shader does for a piece's window (<see cref="WakeSources.Pieces"/>).
+		/// </summary>
+		public static Vector2 Source(Vector4[] points, Vector4[] alongs, Vector4 source, int slot, float north, float east, int lo, int hi)
 		{
 			var count = (int)source.x;
 			if (count < 2)
@@ -80,11 +92,13 @@ namespace FerrySim.World.Sea
 				return Vector2.zero;
 			}
 
+			var end = Mathf.Min(hi + 1, count - 1);
+
 			var first = slot * WakeSources.Points;
 			var nearest2 = float.MaxValue;
-			var nearest = 0;
+			var nearest = lo;
 			var nearestFoot = 0f;
-			for (var j = 0; j + 1 < count; j++)
+			for (var j = lo; j < end; j++)
 			{
 				var d2 = Segment(points, alongs, first + j, north, east, out var foot, out _);
 				if (d2 < nearest2)
@@ -110,7 +124,7 @@ namespace FerrySim.World.Sea
 			var foam = 0f;
 			var weights = 0f;
 			var most = 0f;
-			for (var j = 0; j + 1 < count; j++)
+			for (var j = lo; j < end; j++)
 			{
 				var d2 = Segment(points, alongs, first + j, north, east, out var foot, out var past);
 				if (!(d2 < reach2) || !(past < SeamWidth))
@@ -143,6 +157,53 @@ namespace FerrySim.World.Sea
 			return new Vector2(height / weights, foam / weights);
 		}
 
+		/// <summary>
+		/// The segment window of rectangle piece <paramref name="k"/> (around segment k, half width <paramref name="half"/>) of
+		/// the source in <paramref name="slot"/> with <paramref name="count"/> points, in single precision as the vertex shader
+		/// works it out (WakeRibbon.shader's WakeWindow); WakeSources.ScanSegment in double precision is the reference.
+		/// </summary>
+		public static void SegmentWindow(Vector4[] points, int count, int slot, int k, float half, out int lo, out int hi)
+		{
+			var first = slot * WakeSources.Points;
+			var a = points[first + k];
+			var b = points[first + k + 1];
+			var dn = b.x - a.x;
+			var de = b.y - a.y;
+			var length = Mathf.Sqrt(dn * dn + de * de);
+			var un = length > 0f ? dn / length : 1f;
+			var ue = length > 0f ? de / length : 0f;
+			var extend = (float)WakeSources.SegmentExtend;
+			var limit = (float)WakeSources.SegmentWindowLimit;
+			var last = count - 2;
+			lo = 0;
+			while (lo < last && !SegmentNeeded(points, first + lo, a, un, ue, -extend, length + extend, half, limit))
+			{
+				lo++;
+			}
+
+			hi = last;
+			while (hi > lo && !SegmentNeeded(points, first + hi, a, un, ue, -extend, length + extend, half, limit))
+			{
+				hi--;
+			}
+		}
+
+		private static bool SegmentNeeded(Vector4[] points, int j, Vector4 a, float un, float ue, float s0, float s1, float half, float limit)
+		{
+			float rn = points[j].x - a.x, re = points[j].y - a.y, qn = points[j + 1].x - a.x, qe = points[j + 1].y - a.y;
+			var sa = rn * un + re * ue;
+			var sb = qn * un + qe * ue;
+			var gs = Mathf.Max(0f, Mathf.Max(Mathf.Min(sa, sb) - s1, s0 - Mathf.Max(sa, sb)));
+			var ha = -rn * ue + re * un;
+			var hb = -qn * ue + qe * un;
+			var low = Mathf.Min(ha, hb);
+			var high = Mathf.Max(ha, hb);
+			var g0 = Mathf.Max(0f, Mathf.Max(low + half, -half - high));
+			var g1 = Mathf.Max(0f, Mathf.Max(low - half, half - high));
+			var least = Mathf.Min(Mathf.Sqrt(gs * gs + g0 * g0), Mathf.Sqrt(gs * gs + g1 * g1)) - half;
+			return least <= limit;
+		}
+
 		/// <summary>Squared distance to a segment, its line's foot (fraction, unclamped) and how far past the segment's ends the foot lies, m.</summary>
 		private static float Segment(Vector4[] points, Vector4[] alongs, int i, float north, float east, out float foot, out float past)
 		{
@@ -172,7 +233,8 @@ namespace FerrySim.World.Sea
 			var age = p.z + s * (q.z - p.z);
 			var speed = p.w + s * (q.w - p.w);
 			var along = alongs[i].x + s * (alongs[i + 1].x - alongs[i].x);
-			return new Vector2(Height(along, offset, age, speed, source.y, source.z), Foam(along, offset, age, speed, source.y, source.z, source.w));
+			var height = Height(along, offset, age, speed, source.y, source.z);
+			return new Vector2(height, Foam(along, offset, age, speed, source.y, source.w, height));
 		}
 
 		private static float Fade(float u) => u <= 0f ? 1f : u >= 1f ? 0f : 1f - u * u * (3f - 2f * u);
@@ -226,8 +288,11 @@ namespace FerrySim.World.Sea
 			return amplitude * sum;
 		}
 
-		/// <summary>Foam, 0..1: white behind the stern and along the cusp lines, fading with age and at low speed.</summary>
-		public static float Foam(float along, float offset, float age, float speed, float length, float size, float beam)
+		/// <summary>
+		/// Foam, 0..1, before the shader's breakup: the turbulent band behind the stern, widening and thinning astern, and foam on
+		/// the wave crests (<paramref name="height"/>, the wake's height here) along the cusp lines; all fading with age.
+		/// </summary>
+		public static float Foam(float along, float offset, float age, float speed, float length, float beam, float height)
 		{
 			if (!(speed >= SpeedCutoff) || !(age < AgeLimit) || !(along > 0f) || !(length > 0f))
 			{
@@ -235,12 +300,12 @@ namespace FerrySim.World.Sea
 			}
 
 			var life = SpeedFade(speed) * (1f - Smooth(age / FoamLife));
-			var stern = Mathf.Clamp01(1f - offset / (0.5f * beam + FoamSpread * along)) * Mathf.Clamp01(speed / FoamSpeed);
+			var width = 0.5f * beam + FoamSpread * along;
+			var band = (1f - Smooth(offset / width)) * Mathf.Sqrt(0.5f * beam / width) * Mathf.Clamp01(speed / FoamSpeed);
 			var angle = Mathf.Atan(offset / along);
 			var cusp = Mathf.Clamp01(1f - Mathf.Abs(angle - HalfAngle) / CuspFoamWidth);
-			var distance = Mathf.Max(along, NearField * length) / length;
-			var strength = Mathf.Clamp01(CuspAmplitude(speed, length, size) / Mathf.Pow(distance, 1f / 3f) / CuspFoamHeight);
-			return life * Mathf.Max(stern, CuspFoamShare * cusp * strength);
+			var crest = Mathf.Clamp01(height / CuspFoamHeight);
+			return life * Mathf.Max(band, CuspFoamShare * cusp * crest);
 		}
 
 		public static float CuspAmplitude(float speed, float length, float size)

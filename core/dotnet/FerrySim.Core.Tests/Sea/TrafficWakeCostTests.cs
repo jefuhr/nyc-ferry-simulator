@@ -91,6 +91,117 @@ namespace FerrySim.Core.Tests.Sea
 			Assert.That(micro, Is.LessThan(100), "runs inside the 100 Hz physics step");
 		}
 
+		// Busy water: a 26 m hull drifting at 0.5 m/s at 100 Hz through the part of the fast cluster where most calls are in a
+		// wake (found by a search over the cluster), across knot windows (every 4 s of pack time). Empty water: the same hull
+		// between the grid's vessels, where no wake reaches. Mean, 99th percentile and worst microseconds per call, the worst
+		// including the window changes.
+		[Test]
+		public void SampleHull_BusyAndEmptyWater_MeanAndWorstOn485Vessels()
+		{
+			var field = new TrafficWakeField(new TrafficReplay(Harbor485()), 43300, -1);
+			// A first pass of each warms the JIT (tiered compilation recompiles hot methods after their first calls); the second is
+			// the measurement.
+			Measure(field, 1600, -50, 0, out _, out _, out _, out _);
+			Measure(field, -6350, -8300, 50, out _, out _, out _, out _);
+			var busy = Measure(field, 1600, -50, 0, out var busyWorst, out var busyP99, out var busyNonZero, out var busyVisited);
+			var empty = Measure(field, -6350, -8300, 50, out var emptyWorst, out var emptyP99, out var emptyNonZero, out var emptyVisited);
+			TestContext.Out.WriteLine($"SampleHull, 485 vessels: busy water mean {busy:F2} us, p99 {busyP99:F1} us, worst {busyWorst:F0} us " +
+				$"({busyNonZero} of {Calls} calls in a wake, up to {busyVisited} vessels visited); empty water mean {empty:F2} us, p99 {emptyP99:F1} us, " +
+				$"worst {emptyWorst:F0} us ({emptyNonZero} in a wake, up to {emptyVisited} vessels visited)");
+			Assert.That(busyNonZero, Is.GreaterThan(Calls / 2), "busy water is in wakes");
+			Assert.That(emptyNonZero, Is.Zero, "empty water is calm");
+			Assert.That(busy, Is.LessThan(20), "busy water");
+			Assert.That(empty, Is.LessThan(2), "empty water costs next to nothing");
+			Assert.That(busyVisited, Is.LessThan(60), "only the vessels whose wakes may reach the hull are visited");
+			Assert.That(emptyVisited, Is.LessThan(5));
+		}
+
+		// The drawn traffic's bob in a crowd: 485 vessels on a 27.5 m by 31.5 m grid around the camera (the Unity worst case),
+		// one SampleHull for each of the 32 nearest hulls per 60 Hz frame, all at the frame's time.
+		[Test]
+		public void SampleHull_32NearestHullsInACrowd_PerFrame()
+		{
+			var tracks = new TrafficFixtures.Track[485];
+			for (var i = 0; i < tracks.Length; i++)
+				tracks[i] = TrafficFixtures.Straight(366100000 + i, 43100, -330 + i % 25 * 27.5, -300 + i / 25 * 31.5, 1 + i % 9, 0.2 + i * 0.1, 12);
+			var replay = new TrafficReplay(TrafficFixtures.Pack(tracks));
+			var field = new TrafficWakeField(replay, 0, -1);
+			var north = new double[tracks.Length];
+			var east = new double[tracks.Length];
+			var order = new int[tracks.Length];
+			var distance = new double[tracks.Length];
+			var watch = new Stopwatch();
+			var nonZero = 0;
+			double Frame(double packTime)
+			{
+				for (var v = 0; v < tracks.Length; v++)
+				{
+					replay.TrySample(v, packTime, out var sample);
+					north[v] = sample.North;
+					east[v] = sample.East;
+					distance[v] = sample.North * sample.North + sample.East * sample.East;
+					order[v] = v;
+				}
+
+				Array.Sort(distance, order);
+				watch.Restart();
+				for (var k = 0; k < 32; k++)
+				{
+					var v = order[k];
+					field.SampleHull(north[v], east[v], 0.3, 30, 10, packTime, out var excitation);
+					if (excitation.Elevation != 0) nonZero++;
+				}
+
+				watch.Stop();
+				return watch.Elapsed.TotalMilliseconds;
+			}
+
+			for (var f = 0; f < 120; f++) Frame(43400 + f / 60.0);
+			nonZero = 0;
+			var total = 0.0;
+			var worst = 0.0;
+			const int frames = 600;
+			for (var f = 0; f < frames; f++)
+			{
+				var ms = Frame(43402 + f / 60.0);
+				total += ms;
+				worst = Math.Max(worst, ms);
+			}
+
+			TestContext.Out.WriteLine($"32 hulls in a 485-vessel crowd, one SampleHull each: {total / frames * 1000:F0} us mean per frame, worst {worst * 1000:F0} us; {nonZero} of {frames * 32} in a wake");
+			Assert.That(nonZero, Is.GreaterThan(frames * 32 / 20), "some of the crowd's hulls are in wakes");
+			Assert.That(total / frames, Is.LessThan(0.25), "a quarter of a millisecond a frame");
+		}
+
+		private const int Calls = 20000;
+
+		private static double Measure(TrafficWakeField field, double north, double east, double start, out double worst, out double p99,
+			out int nonZero, out int visited)
+		{
+			var samples = new double[Calls];
+			var timer = new Stopwatch();
+			nonZero = 0;
+			visited = 0;
+			for (var i = 0; i < 400; i++) field.SampleHull(north, east, 0.3, 26, 8, start - 4 + i * 0.01, out _);
+			for (var i = 0; i < Calls; i++)
+			{
+				var t = start + i * 0.01;
+				timer.Restart();
+				field.SampleHull(north + 0.5 * i * 0.01 * 0.8, east + 0.5 * i * 0.01 * 0.6, 0.3, 26, 8, t, out var excitation);
+				timer.Stop();
+				samples[i] = timer.Elapsed.TotalMilliseconds * 1000;
+				if (excitation.Elevation != 0) nonZero++;
+				visited = Math.Max(visited, field.LastVesselsVisited);
+			}
+
+			var mean = 0.0;
+			foreach (var x in samples) mean += x;
+			Array.Sort(samples);
+			worst = samples[Calls - 1];
+			p99 = samples[(int)(0.99 * Calls)];
+			return mean / Calls;
+		}
+
 		private static (double N, double E) Path(int step)
 		{
 			var t = step * 0.01;

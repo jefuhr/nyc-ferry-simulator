@@ -23,6 +23,8 @@ namespace FerrySim.Traffic.Tests
 
 		/// <summary>Puts the fixture's camera 10 m above world (north, east), near enough the origin for the flat mapping.</summary>
 		internal void CameraAt(double north, double east) => _camera.transform.localPosition = new Vector3((float)east, 10f, (float)north);
+
+		internal Vector3 CameraPosition => _camera.transform.position;
 	}
 
 	public class HarborTrafficBobTests
@@ -45,7 +47,23 @@ namespace FerrySim.Traffic.Tests
 			}
 
 			public void SampleHull(double north, double east, double heading, double length, double beam, double time, out WaveExcitation excitation) =>
-				excitation = new WaveExcitation(Elevation(north, east, time), 0, 0);
+				Stencil(Elevation, north, east, heading, length, beam, time, out excitation);
+		}
+
+		/// <summary>The ISeaSurface five-point waterplane stencil over an elevation function, as the core seas compute it.</summary>
+		private static void Stencil(Func<double, double, double, double> elevation, double north, double east, double heading, double length, double beam,
+			double time, out WaveExcitation excitation)
+		{
+			var halfLength = 0.5 * length;
+			var halfBeam = 0.5 * beam;
+			var cos = Math.Cos(heading);
+			var sin = Math.Sin(heading);
+			var centre = elevation(north, east, time);
+			var bow = elevation(north + halfLength * cos, east + halfLength * sin, time);
+			var stern = elevation(north - halfLength * cos, east - halfLength * sin, time);
+			var starboard = elevation(north - halfBeam * sin, east + halfBeam * cos, time);
+			var port = elevation(north + halfBeam * sin, east - halfBeam * cos, time);
+			excitation = new WaveExcitation((centre + bow + stern + starboard + port) / 5.0, (bow - stern) / length, (starboard - port) / beam);
 		}
 
 		private sealed class Calm : ISeaSurface
@@ -191,7 +209,7 @@ namespace FerrySim.Traffic.Tests
 				time == _time ? _forward * (north - _north) + _starboard * (east - _east) : double.NaN;
 
 			public void SampleHull(double north, double east, double heading, double length, double beam, double time, out WaveExcitation excitation) =>
-				excitation = default;
+				Stencil(Elevation, north, east, heading, length, beam, time, out excitation);
 		}
 
 		[Test]
@@ -247,7 +265,8 @@ namespace FerrySim.Traffic.Tests
 			Assert.That(count, Is.Zero, "bobbing allocates nothing");
 		}
 
-		// Worst case: 485 hulls starting within 500 m of the camera, almost all bobbing on the wind sea and every wake.
+		// Worst case: 485 hulls starting within 500 m of the camera, all in the full-bob range on the wind sea and every wake; only
+		// the BobLimit nearest bob.
 		[Test]
 		public void Bob_485HullsAllNearTheCamera_AllocatesNothing_AndReportsItsCost()
 		{
@@ -291,7 +310,47 @@ namespace FerrySim.Traffic.Tests
 			TestContext.WriteLine($"PlaceHarbor, worst case: 485 hulls starting within 500 m of the camera, {bobbed} bobbing; mean LastMilliseconds over 120 frames: " +
 				$"no sea {without:F3} / {withoutAgain:F3} ms; wind sea plus traffic wakes {with:F3} / {withAgain:F3} ms; added {(with + withAgain - without - withoutAgain) / 2:F3} ms " +
 				$"({(with + withAgain - without - withoutAgain) / 2 / Math.Max(1, bobbed) * 1000:F1} us per bobbing hull)");
-			Assert.That(bobbed, Is.GreaterThan(400), "most hulls bob (the fastest drift out of the full-bob range over the measurement)");
+
+			var added = (with + withAgain - without - withoutAgain) / 2;
+			Assert.That(bobbed, Is.EqualTo(TrafficView.BobLimit), "only the nearest hulls bob");
+			// Each bobbing hull's SampleHull sums every wake that may reach it: in this crowd about 230 at the start of the run, so the
+			// capped bob still costs milliseconds in the editor (about 1.8 ms for the same frame in optimised .NET). Uncapped, the
+			// same frame took 46 ms.
+			Assert.That(added, Is.LessThan(10.0), "the bob's work per frame is capped");
+
+			// The same frame placed flat and with the sea: exactly the BobLimit nearest hulls in range moved, the rest are placed
+			// exactly as with no sea.
+			runner.AdvanceFrame(1.0 / 60.0);
+			view.Sea = null;
+			view.Place();
+			var flat = Snapshot(view);
+			var where = new Vector3[flat.Positions.Length];
+			for (var i = 0; i < where.Length; i++) where[i] = view.Hulls[i].transform.position;
+			view.Sea = sea;
+			view.Place();
+			var waves = Snapshot(view);
+			var eye = _harbor.CameraPosition;
+			var nearestStill = double.PositiveInfinity;
+			var farthestMoved = 0.0;
+			var moved = 0;
+			for (var i = 0; i < flat.Positions.Length; i++)
+			{
+				if (!view.Hulls[i].gameObject.activeSelf) continue;
+				var distance = (where[i] - eye).magnitude;
+				if (!flat.Positions[i].Equals(waves.Positions[i]) || !flat.Rotations[i].Equals(waves.Rotations[i]))
+				{
+					moved++;
+					farthestMoved = Math.Max(farthestMoved, distance);
+				}
+				else if (distance < TrafficView.BobFadeStart)
+				{
+					nearestStill = Math.Min(nearestStill, distance);
+				}
+			}
+
+			TestContext.WriteLine($"moved {moved}, farthest moved {farthestMoved:F1} m, nearest flat {nearestStill:F1} m");
+			Assert.That(moved, Is.EqualTo(TrafficView.BobLimit));
+			Assert.That(farthestMoved, Is.LessThanOrEqualTo(nearestStill + 0.5), "the nearest bob");
 			view.Sea = sea;
 			var count = HarborTrafficTests.CountAllocations(() =>
 			{
