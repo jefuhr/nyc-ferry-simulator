@@ -35,6 +35,7 @@ namespace FerrySim.World.Sea
 		[SerializeField] private Camera viewCamera;
 
 		private readonly SeaComponentTable _table = new SeaComponentTable();
+		private readonly SeaDetailFrame _detail = new SeaDetailFrame();
 		private readonly SeaShaderState _state = new SeaShaderState();
 		private readonly Stopwatch _watch = new Stopwatch();
 		private readonly double[] _stillDatum = new double[SeaShaderState.StillGridSize * SeaShaderState.StillGridSize];
@@ -165,6 +166,8 @@ namespace FerrySim.World.Sea
 			if (Drawing)
 			{
 				_state.PackWaves(_table);
+				_detail.Update(_table.AnchorNorth, _table.AnchorEast, _table.WindNorth, _table.WindEast, _table.Time);
+				_state.PackWind(_table, _detail);
 				UpdateStillWater(_table.Time);
 				_state.Clip = new Vector4((float)SeaClipmapLayout.HalfSize, 1f, 0f, 0f);
 				_state.Upload();

@@ -39,9 +39,70 @@ namespace FerrySim.World.Sea
 		public static readonly int CoverageId = Shader.PropertyToID("_FerrySimSeaCoverage");
 		public static readonly int CoverageGridId = Shader.PropertyToID("_FerrySimSeaCoverageGrid");
 		public static readonly int WindId = Shader.PropertyToID("_FerrySimSeaWind");
+		public static readonly int FoamId = Shader.PropertyToID("_FerrySimSeaFoam");
+		public static readonly int DetailId = Shader.PropertyToID("_FerrySimSeaDetail");
+		public static readonly int DetailStreakId = Shader.PropertyToID("_FerrySimSeaDetailStreak");
+		public static readonly int DelayId = Shader.PropertyToID("_FerrySimSeaDelay");
 
-		/// <summary>Packs the wind's shading terms: roughness, whitecap threshold, crest sharpening and the detail frame. Not yet implemented.</summary>
-		public void PackWind(SeaComponentTable table, SeaDetailFrame frame) => throw new NotImplementedException();
+		private readonly SeaFoamCalibration _foam = new SeaFoamCalibration();
+
+		/// <summary>(down-wind unit east, north, wind speed m/s, detail mean square slope); zero in calm air.</summary>
+		public Vector4 Wind;
+
+		/// <summary>(whitecap level, crest standard deviation at the anchor, crest sharpening per deviation, level with the breakup off).</summary>
+		public Vector4 Foam = new Vector4((float)SeaWind.NoFoam, 0f, 0f, (float)SeaWind.NoFoam);
+
+		/// <summary>Roughness layers 0 and 1 texture offsets (<see cref="SeaDetailFrame.OffsetsA"/>).</summary>
+		public Vector4 Detail;
+
+		/// <summary>Streak layer texture offset (<see cref="SeaDetailFrame.OffsetsB"/>).</summary>
+		public Vector4 DetailStreak;
+
+		/// <summary>Per packed component: (cos, sin) of its phase turn over the first and second foam delays.</summary>
+		public readonly Vector4[] Delay = new Vector4[SeaComponentTable.MaxComponents];
+
+		/// <summary>The whitecap calibration behind <see cref="Foam"/>.</summary>
+		public SeaFoamCalibration FoamCalibration => _foam;
+
+		/// <summary>
+		/// Packs the wind's shading terms after <see cref="PackWaves"/>: detail roughness (Cox-Munk slopes the waves leave),
+		/// the whitecap level, crest sharpening, the detail frame's offsets and each component's turn over the foam delays.
+		/// Touches nothing the elevation uses.
+		/// </summary>
+		public void PackWind(SeaComponentTable table, SeaDetailFrame frame)
+		{
+			var speed = table.HasWind ? Math.Sqrt(table.WindNorth * table.WindNorth + table.WindEast * table.WindEast) : 0.0;
+			_foam.Update(table, speed);
+			var deviation = _foam.Deviation;
+			if (speed > 0)
+			{
+				var detail = SeaWind.DetailSlopeVariance(speed, deviation * deviation);
+				Wind = new Vector4((float)frame.AxisEast, (float)frame.AxisNorth, (float)speed, (float)detail);
+			}
+			else
+			{
+				Wind = Vector4.zero;
+			}
+
+			Foam = new Vector4((float)Math.Min(_foam.Level, SeaWind.NoFoam), (float)deviation, (float)(SeaWind.Sharpening(deviation) * deviation),
+				(float)Math.Min(_foam.CleanLevel, SeaWind.NoFoam));
+			Detail = frame.OffsetsA;
+			DetailStreak = frame.OffsetsB;
+			var count = table.Count;
+			for (var i = 0; i < Delay.Length; i++)
+			{
+				if (i < count)
+				{
+					var omega = table.Wave(_order[i]).AngularFrequency;
+					Delay[i] = new Vector4((float)Math.Cos(omega * SeaWind.PastDelayFirst), (float)Math.Sin(omega * SeaWind.PastDelayFirst),
+						(float)Math.Cos(omega * SeaWind.PastDelaySecond), (float)Math.Sin(omega * SeaWind.PastDelaySecond));
+				}
+				else
+				{
+					Delay[i] = new Vector4(1f, 0f, 1f, 0f);
+				}
+			}
+		}
 
 		/// <summary>Per component: (kEast, kNorth, phase at the anchor, epoch weight).</summary>
 		public readonly Vector4[] Waves = new Vector4[SeaComponentTable.MaxComponents];
@@ -150,6 +211,8 @@ namespace FerrySim.World.Sea
 			Array.Clear(Waves, 0, Waves.Length);
 			Params = new Vector4(0f, (float)SeaClipmapLayout.FadeStart, (float)SeaClipmapLayout.FadeEnd, 0f);
 			Clip = Vector4.zero;
+			Wind = Vector4.zero;
+			Foam = new Vector4((float)SeaWind.NoFoam, 0f, 0f, (float)SeaWind.NoFoam);
 		}
 
 		/// <summary>Writes every value to the shader globals.</summary>
@@ -167,6 +230,11 @@ namespace FerrySim.World.Sea
 			Shader.SetGlobalVector(ClipInverseId, ClipInverse);
 			Shader.SetGlobalVector(StillGridId, StillGrid);
 			Shader.SetGlobalVector(CoverageGridId, CoverageGrid);
+			Shader.SetGlobalVectorArray(DelayId, Delay);
+			Shader.SetGlobalVector(WindId, Wind);
+			Shader.SetGlobalVector(FoamId, Foam);
+			Shader.SetGlobalVector(DetailId, Detail);
+			Shader.SetGlobalVector(DetailStreakId, DetailStreak);
 		}
 
 		/// <summary>Turns the sea off in the shader globals without touching other state: no waves and no patch clipping.</summary>
@@ -174,6 +242,8 @@ namespace FerrySim.World.Sea
 		{
 			Shader.SetGlobalVector(ParamsId, new Vector4(0f, (float)SeaClipmapLayout.FadeStart, (float)SeaClipmapLayout.FadeEnd, 0f));
 			Shader.SetGlobalVector(ClipId, Vector4.zero);
+			Shader.SetGlobalVector(WindId, Vector4.zero);
+			Shader.SetGlobalVector(FoamId, new Vector4((float)SeaWind.NoFoam, 0f, 0f, (float)SeaWind.NoFoam));
 		}
 	}
 }

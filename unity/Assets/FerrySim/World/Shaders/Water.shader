@@ -15,6 +15,13 @@
 // the sea clipmap (SeaClipmap), which is lifted to the still water and displaced by the sea components, shaded with
 // their analytic normals and foam, and drawn only in the 100 m cells the patches draw. The sea globals and maths are in
 // Sea/FerrySimSea.hlsl. With no sea (component count 0) nothing here changes the look of the water.
+//
+// Wind (_FerrySimSeaWind, zero in calm air, so calm water looks as it always has): every water renderer adds the
+// roughness below the sea model's 3 m floor, Cox and Munk's slopes the drawn waves leave. Near the camera it is drawn
+// as two wind-aligned, world-fixed layers of the ripple map, faded out before they alias; what they cannot draw, and
+// the slopes of waves no longer drawn (filtered, faded, or beyond the clipmap), become statistical roughness: a
+// rough-surface fresnel (Bruneton, Neyret and Holzschuch 2010), reflection of higher sky, and a wider, dimmer sun glint.
+// On the clipmap, crests look sharper (normals only) and whitecaps follow the wind (SeaWind, SeaFoamCalibration).
 Shader "FerrySim/Water"
 {
 	Properties
@@ -32,9 +39,12 @@ Shader "FerrySim/Water"
 		_SunGlintPower ("Sun Glint Exponent", Float) = 600
 		_SunGlintStrength ("Sun Glint Strength", Float) = 3
 		_FoamColor ("Foam Colour", Color) = (0.90, 0.93, 0.94, 1)
-		_FoamCrestStart ("Foam Starts At Crest Steepness (sum of A k)", Float) = 0.22
-		_FoamCrestEnd ("Foam Full At Crest Steepness", Float) = 0.4
+		_FoamCrestStart ("Whitecaps Need Crest Steepness Of At Least (sum of A k)", Float) = 0.06
+		_FoamCrestEnd ("Whitecaps Fully Allowed From Crest Steepness", Float) = 0.12
 		_FoamBreakup ("Whitecap Breakup", Range(0, 1)) = 1
+		_WindRoughness ("Wind Roughness", Range(0, 1)) = 1
+		_RoughSkyLift ("Rough Water Reflects Sky Higher By (slope deviations)", Float) = 1
+		[HideInInspector] _FoamDiagnostic ("Diagnostic: Water Green, Visible Crest Foam Red", Float) = 0
 		_ShoreFoamThickness ("Shore Foam Water Thickness (m)", Float) = 0.8
 		_ShoreFoamAmplitude ("Shore Foam Full At Wave Amplitude (m)", Float) = 0.6
 		[HideInInspector] _WaterOriginHi ("World Origin East/North (64 m multiple)", Vector) = (0, 0, 0, 0)
@@ -92,6 +102,9 @@ Shader "FerrySim/Water"
 				float _FoamCrestStart;
 				float _FoamCrestEnd;
 				float _FoamBreakup;
+				float _WindRoughness;
+				float _RoughSkyLift;
+				float _FoamDiagnostic;
 				float _ShoreFoamThickness;
 				float _ShoreFoamAmplitude;
 				float4 _WaterOriginHi;
@@ -120,6 +133,7 @@ Shader "FerrySim/Water"
 				half fogFactor : TEXCOORD4;
 				float4 sea : TEXCOORD5; // xy: gradient d/dEast, d/dNorth; z: crest steepness; w: summed amplitude (mesh-drawn waves)
 				float fade : TEXCOORD6;
+				float4 seaWind : TEXCOORD7; // xy: crest measure 0.6 s and 1.2 s ago; z, w: slope variance drawn and of all components (unfaded)
 			};
 
 			// World east/north offset of an object-space point from the renderer's origin.
@@ -136,6 +150,7 @@ Shader "FerrySim/Water"
 				float2 world = _WaterOriginHi.xy + (_WaterOriginLo.xy + offset);
 				float2 rel = (_WaterOriginHi.xy - _FerrySimSeaAnchorHi.xy) + ((_WaterOriginLo.xy - _FerrySimSeaAnchorLo.xy) + offset);
 				float4 sea = float4(0.0, 0.0, 0.0, 0.0);
+				float4 seaWind = float4(0.0, 0.0, 0.0, 0.0);
 				float fade = 0.0;
 				if (_WaterFlags.z > 0.5)
 				{
@@ -145,7 +160,7 @@ Shader "FerrySim/Water"
 					float2 gradient;
 					float crest;
 					float energy;
-					SeaEvaluate(rel, chebyshev, SeaFilterSpacing(chebyshev), height, gradient, crest, energy);
+					SeaEvaluateWind(rel, chebyshev, SeaFilterSpacing(chebyshev), height, gradient, crest, energy, seaWind);
 					fade = SeaFade(chebyshev);
 					positionOS.y += SeaStillHeight(rel) + height + SeaWake(rel).x * fade;
 					sea = float4(gradient, crest, energy);
@@ -160,6 +175,7 @@ Shader "FerrySim/Water"
 				output.fogFactor = ComputeFogFactor(positions.positionCS.z);
 				output.sea = sea;
 				output.fade = fade;
+				output.seaWind = seaWind;
 				return output;
 			}
 
@@ -205,20 +221,69 @@ Shader "FerrySim/Water"
 				float2 waveGradient = input.sea.xy;
 				float crest = input.sea.z;
 				float energy = input.sea.w;
+				float4 seaWind = input.seaWind;
 				if (_WaterFlags.z > 0.5)
 				{
 					float chebyshev = SeaChebyshev(rel);
 					float2 shortGradient;
 					float shortCrest;
 					float shortEnergy;
-					SeaEvaluateShort(rel, chebyshev, SeaFilterSpacing(chebyshev), pixelFootprint, shortGradient, shortCrest, shortEnergy);
+					float3 shortWind;
+					SeaEvaluateShortWind(rel, chebyshev, SeaFilterSpacing(chebyshev), pixelFootprint, shortGradient, shortCrest, shortEnergy, shortWind);
 					waveGradient += shortGradient;
 					crest += shortCrest;
 					energy += shortEnergy;
+					seaWind.xyz += shortWind;
 				}
 
+				// Crests in units of the crest deviation the pixel draws: the anchor's, scaled by the share of the slope
+				// variance drawn here (filtering removes short waves with distance) and by the edge fade, so the foam
+				// level and the sharpening mean the same everywhere the waves draw.
+				float deviation = _FerrySimSeaFoam.y;
+				float drawnShare = seaWind.w > 0.0 ? saturate(seaWind.z / seaWind.w) : 0.0;
+				float localDeviation = deviation * sqrt(drawnShare) * input.fade;
+				float3 crests = localDeviation > 1e-5 ? float3(crest, seaWind.xy) / localDeviation : float3(0.0, 0.0, 0.0);
+
+				// Crest sharpening, normals only: slope / (1 - s crest), as a trochoid's, steeper on crests and flatter in troughs.
+				waveGradient /= max(0.4, 1.0 - _FerrySimSeaFoam.z * crests.x);
+
+				// The wind's roughness below the model's floor: two world-fixed, wind-aligned layers of the ripple map, each
+				// faded out as the pixel grows past its features (no sparkle); what they cannot draw stays as statistical
+				// roughness, with the slope variance of waves not drawn here.
+				float detailVariance = _FerrySimSeaWind.w * _WindRoughness;
+				float2 detailSlope = float2(0.0, 0.0);
+				float roughness = 0.0;
+				if (detailVariance > 0.0)
+				{
+					float2 downWind = _FerrySimSeaWind.xy;
+					float2 crossWind = float2(-downWind.y, downWind.x);
+					float2 frame = float2(dot(rel, downWind), dot(rel, crossWind));
+					float drawn0 = 1.0 - SeaSmoothStep(FERRYSIM_SEA_DETAIL0.x / 26.0, FERRYSIM_SEA_DETAIL0.x / 5.0, pixelFootprint);
+					float drawn1 = 1.0 - SeaSmoothStep(FERRYSIM_SEA_DETAIL1.x / 26.0, FERRYSIM_SEA_DETAIL1.x / 5.0, pixelFootprint);
+					float2 slopes = float2(0.0, 0.0);
+					if (drawn0 > 0.0)
+					{
+						half3 layer0 = SampleRipple(frame / FERRYSIM_SEA_DETAIL0 + _FerrySimSeaDetail.xy);
+						slopes += drawn0 * layer0.xy / layer0.z;
+					}
+
+					if (drawn1 > 0.0)
+					{
+						half3 layer1 = SampleRipple(frame / FERRYSIM_SEA_DETAIL1 + _FerrySimSeaDetail.zw);
+						slopes += drawn1 * layer1.xy / layer1.z;
+					}
+
+					// Each layer carries half the detail variance; the map's own mean square slope is about 0.028.
+					detailSlope = sqrt(0.5 * detailVariance / 0.028) * (slopes.x * downWind + slopes.y * crossWind);
+					roughness += 0.5 * detailVariance * ((1.0 - drawn0 * drawn0) + (1.0 - drawn1 * drawn1));
+				}
+
+				float drawnWaves = _WaterFlags.z > 0.5 ? drawnShare * input.fade * input.fade : 0.0;
+				roughness += _WindRoughness * deviation * deviation * (1.0 - drawnWaves);
+				float totalRoughness = roughness + _WindRoughness * deviation * deviation * drawnWaves;
+
 				// Waves' slope added to the ripples' (zero with no sea, leaving the ripple normal as it was).
-				float3 tangentNormal = normalize(float3(ripple.xy / ripple.z - waveGradient, 1.0));
+				float3 tangentNormal = normalize(float3(ripple.xy / ripple.z - waveGradient + detailSlope, 1.0));
 
 				// Tangent frame along world east and north: object-space direction of +east from the inverse axes.
 				half3 up = normalize(input.normalWS);
@@ -241,13 +306,37 @@ Shader "FerrySim/Water"
 
 				// Reflected sky (the same model the skybox draws), and Schlick's fresnel approximation.
 				// Reflections never point below the horizon: the ripples are small slopes.
-				half3 reflected = reflect(-viewDir, normal);
+				// Statistical roughness (mean square slope not drawn here; zero in calm air, leaving all three as they were):
+				// facets turned toward the viewer reflecting higher sky, a Blinn lobe widened as a Beckmann one would be
+				// (2 / n + roughness), and the mean fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010).
+				float slopeDeviation = sqrt(0.5 * roughness);
+				float3 reflected = reflect(-viewDir, normal);
 				reflected.y = abs(reflected.y);
-				half3 sky = FerrySimSkyColor(reflected, 48.0, 0.45, 0.12);
-				half fresnel = _FresnelF0 + (1.0h - _FresnelF0) * pow(1.0h - saturate(dot(normal, viewDir)), 5.0h);
+				if (roughness > 0.0)
+				{
+					float raised = min(sqrt(reflected.y * reflected.y + _RoughSkyLift * _RoughSkyLift * slopeDeviation * slopeDeviation), 1.0);
+					float2 level = reflected.xz * (sqrt(1.0 - raised * raised) / max(length(reflected.xz), 1e-4));
+					reflected = float3(level.x, raised, level.y);
+				}
 
+				half3 sky = FerrySimSkyColor((half3)reflected, 48.0, 0.45, 0.12);
+				half fresnel = _FresnelF0 + (1.0h - _FresnelF0) * pow(1.0h - saturate(dot(normal, viewDir)), 5.0h);
+				if (totalRoughness > 0.0)
+				{
+					// The mean is the rough surface's, over every slope at this pixel, drawn or not, so it is the same either
+					// side of the clipmap fade (drawn facets tilted away are not hidden per pixel; the mean fresnel accounts
+					// for that). The drawn normal still modulates it as Schlick's ratio, so wave faces keep their shading.
+					float macroCosine = saturate(dot(up, viewDir));
+					float totalDeviation = sqrt(0.5 * totalRoughness);
+					float rough = _FresnelF0 + (1.0 - _FresnelF0) * pow(1.0 - macroCosine, 5.0 * exp(-2.69 * totalDeviation)) / (1.0 + 22.7 * pow(totalDeviation, 1.5));
+					float smooth = _FresnelF0 + (1.0 - _FresnelF0) * pow(1.0 - macroCosine, 5.0);
+					fresnel = (half)saturate(fresnel * rough / max(smooth, 1e-3));
+				}
+
+				float glintPower = _SunGlintPower / (1.0 + 0.5 * _SunGlintPower * roughness);
+				float glintStrength = _SunGlintStrength * (glintPower + 2.0) / (_SunGlintPower + 2.0);
 				half3 halfway = normalize(mainLight.direction + viewDir);
-				half3 glint = mainLight.color * (_SunGlintStrength * pow(saturate(dot(normal, halfway)), _SunGlintPower) * step(0.0h, dot(up, mainLight.direction)));
+				half3 glint = mainLight.color * (half)(glintStrength * pow(saturate(dot(normal, halfway)), glintPower) * step(0.0h, dot(up, mainLight.direction)));
 
 				half3 color = lerp(lit, sky, fresnel) + glint;
 				half alpha = saturate(lerp(bodyAlpha, 1.0h, fresnel) + dot(glint, half3(0.3333h, 0.3333h, 0.3333h)));
@@ -255,25 +344,41 @@ Shader "FerrySim/Water"
 				// Foam: steep crests, the shoreline (thin water) when there are waves, and wakes. All zero with no sea.
 				if (_WaterFlags.z > 0.5)
 				{
-					// Whitecaps scatter: the crest threshold shifts with the ripple map read at two world scales (31 m and
-					// 89 m tiles: 3 to 45 m features, around the 10 to 15 m spacing of the crest lattice the few short
-					// components make), so crests on that lattice foam at random instead of in rows. Shading only. The
-					// noise has a standard deviation of about 0.17; the mean shift of 0.045 keeps the total foam cover
-					// within about 10 % of the unbroken threshold.
-					float breakup = 0.0;
-					if (_FoamBreakup > 0.0)
+					// Whitecaps (SeaWind, SeaFoamCalibration): crests now and 0.6 s and 1.2 s ago (foam trailing a breaking
+					// crest, fainter), in drawn crest deviations, against the calibrated level shifted by world-fixed breakup
+					// noise (the ripple map at 31 m and 89 m tiles, mean 0, deviation about 0.17) and down-wind streaks (the
+					// streak layer, 70 m along the wind by 7 m across, deviation about 0.12). The breakup knob turns both down
+					// (a little breakup noise stays) and blends to the level calibrated that way, so the cover stays the same. A crest-steepness floor keeps foam off slopes
+					// too gentle to break. Shading only. SeaWind.FoamIntensity mirrors this: change both together.
+					float crestFoam = 0.0;
+					if (localDeviation > 1e-5 && _FerrySimSeaFoam.x < 1e5)
 					{
 						half2 coarse = SAMPLE_TEXTURE2D(_FerrySimWaterNormals, sampler_FerrySimWaterNormals, eastNorth / 31.0).rg;
 						half2 broad = SAMPLE_TEXTURE2D(_FerrySimWaterNormals, sampler_FerrySimWaterNormals, eastNorth.yx / 89.0 + 0.37).rg;
-						float noise = clamp(((coarse.x * 2.0 - 1.0) + (broad.y * 2.0 - 1.0)) / 0.17, -2.5, 2.5);
-						breakup = _FoamBreakup * (0.09 * noise + 0.045);
+						float breakup = clamp(((coarse.x * 2.0 - 1.0) + (broad.y * 2.0 - 1.0)) / 0.17, -3.5, 3.5);
+						float2 downWind = dot(_FerrySimSeaWind.xy, _FerrySimSeaWind.xy) > 0.0 ? _FerrySimSeaWind.xy : float2(1.0, 0.0);
+						float2 frame = float2(dot(rel, downWind), dot(rel, float2(-downWind.y, downWind.x)));
+						half streakSample = SAMPLE_TEXTURE2D(_FerrySimWaterNormals, sampler_FerrySimWaterNormals, frame / FERRYSIM_SEA_STREAK + _FerrySimSeaDetailStreak.xy).r;
+						float streak = clamp((streakSample * 2.0 - 1.0) / 0.12, -3.5, 3.5);
+						float level = lerp(_FerrySimSeaFoam.w, _FerrySimSeaFoam.x, _FoamBreakup) - lerp(0.25, 0.4, _FoamBreakup) * breakup - _FoamBreakup * 0.6 * streak;
+						float now = saturate((crests.x - level) / 0.35);
+						float first = 0.85 * saturate((crests.y - level) / 0.35);
+						float second = 0.7 * saturate((crests.z - level) / 0.35);
+						float scale = sqrt(drawnShare) * input.fade;
+						float steepest = max(crest, max(seaWind.x, seaWind.y));
+						crestFoam = max(now, max(first, second)) * SeaSmoothStep(_FoamCrestStart * scale, _FoamCrestEnd * scale, steepest);
 					}
 
-					float crestFoam = SeaSmoothStep(_FoamCrestStart + breakup, _FoamCrestEnd + breakup, crest);
 					float shoreFoam = (1.0 - saturate(thickness / max(_ShoreFoamThickness, 1e-3))) * saturate(energy / max(_ShoreFoamAmplitude, 1e-3));
-					float foam = saturate(max(crestFoam, shoreFoam) + SeaWake(rel).y * input.fade);
+					float foam = saturate(shoreFoam + SeaWake(rel).y * input.fade);
 					half pattern = 0.5h * (rippleA.x + rippleB.y);
 					foam *= saturate(0.65 + 2.5 * pattern);
+					foam = max(foam, crestFoam);
+					if (_FoamDiagnostic > 0.5)
+					{
+						return half4(crestFoam > 0.5 ? 1.0h : 0.0h, 1.0h, 0.0h, 1.0h);
+					}
+
 					half3 foamLit = _FoamColor.rgb * (SampleSH(up) + mainLight.color * saturate(dot(up, mainLight.direction)));
 					color = lerp(color, foamLit, (half)foam);
 					alpha = lerp(alpha, 1.0h, (half)foam);

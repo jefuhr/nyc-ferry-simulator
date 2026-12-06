@@ -27,17 +27,20 @@ Material:
     m_Floats:
     - _AbsorptionDistance: 5
     - _FoamBreakup: 1
-    - _FoamCrestEnd: 0.4
-    - _FoamCrestStart: 0.22
+    - _FoamCrestEnd: 0.12
+    - _FoamCrestStart: 0.06
+    - _FoamDiagnostic: 0
     - _FresnelF0: 0.02
     - _NormalStrength: 0.7
     - _RippleFadeDistance: 2500
     - _RippleTileA: 11
     - _RippleTileB: 37
+    - _RoughSkyLift: 1
     - _ShoreFoamAmplitude: 0.6
     - _ShoreFoamThickness: 0.8
     - _SunGlintPower: 600
     - _SunGlintStrength: 3
+    - _WindRoughness: 1
     m_Colors:
     - _DeepColor: {r: 0.02, g: 0.09999997, b: 0.12999997, a: 0.96}
     - _FoamColor: {r: 0.9, g: 0.93, b: 0.94, a: 1}
