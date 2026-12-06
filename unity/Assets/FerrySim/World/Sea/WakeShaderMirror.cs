@@ -77,7 +77,14 @@ namespace FerrySim.World.Sea
 		/// One source's height and foam at a point: the fragment shader's body, and <see cref="TrafficWakeField"/>'s blend of the
 		/// segments near the point (see its <c>At</c>).
 		/// </summary>
-		public static Vector2 Source(Vector4[] points, Vector4[] alongs, Vector4 source, int slot, float north, float east)
+		public static Vector2 Source(Vector4[] points, Vector4[] alongs, Vector4 source, int slot, float north, float east) =>
+			Source(points, alongs, source, slot, north, east, 0, WakeSources.Points - 2);
+
+		/// <summary>
+		/// <see cref="Source(Vector4[], Vector4[], Vector4, int, float, float)"/> visiting only segments
+		/// <paramref name="lo"/> to <paramref name="hi"/>, as the shader does for a piece's window (<see cref="WakeSources.Pieces"/>).
+		/// </summary>
+		public static Vector2 Source(Vector4[] points, Vector4[] alongs, Vector4 source, int slot, float north, float east, int lo, int hi)
 		{
 			var count = (int)source.x;
 			if (count < 2)
@@ -85,11 +92,13 @@ namespace FerrySim.World.Sea
 				return Vector2.zero;
 			}
 
+			var end = Mathf.Min(hi + 1, count - 1);
+
 			var first = slot * WakeSources.Points;
 			var nearest2 = float.MaxValue;
-			var nearest = 0;
+			var nearest = lo;
 			var nearestFoot = 0f;
-			for (var j = 0; j + 1 < count; j++)
+			for (var j = lo; j < end; j++)
 			{
 				var d2 = Segment(points, alongs, first + j, north, east, out var foot, out _);
 				if (d2 < nearest2)
@@ -115,7 +124,7 @@ namespace FerrySim.World.Sea
 			var foam = 0f;
 			var weights = 0f;
 			var most = 0f;
-			for (var j = 0; j + 1 < count; j++)
+			for (var j = lo; j < end; j++)
 			{
 				var d2 = Segment(points, alongs, first + j, north, east, out var foot, out var past);
 				if (!(d2 < reach2) || !(past < SeamWidth))
@@ -146,6 +155,53 @@ namespace FerrySim.World.Sea
 			}
 
 			return new Vector2(height / weights, foam / weights);
+		}
+
+		/// <summary>
+		/// The segment window of rectangle piece <paramref name="k"/> (around segment k, half width <paramref name="half"/>) of
+		/// the source in <paramref name="slot"/> with <paramref name="count"/> points, in single precision as the vertex shader
+		/// works it out (WakeRibbon.shader's WakeWindow); WakeSources.ScanSegment in double precision is the reference.
+		/// </summary>
+		public static void SegmentWindow(Vector4[] points, int count, int slot, int k, float half, out int lo, out int hi)
+		{
+			var first = slot * WakeSources.Points;
+			var a = points[first + k];
+			var b = points[first + k + 1];
+			var dn = b.x - a.x;
+			var de = b.y - a.y;
+			var length = Mathf.Sqrt(dn * dn + de * de);
+			var un = length > 0f ? dn / length : 1f;
+			var ue = length > 0f ? de / length : 0f;
+			var extend = (float)WakeSources.SegmentExtend;
+			var limit = (float)WakeSources.SegmentWindowLimit;
+			var last = count - 2;
+			lo = 0;
+			while (lo < last && !SegmentNeeded(points, first + lo, a, un, ue, -extend, length + extend, half, limit))
+			{
+				lo++;
+			}
+
+			hi = last;
+			while (hi > lo && !SegmentNeeded(points, first + hi, a, un, ue, -extend, length + extend, half, limit))
+			{
+				hi--;
+			}
+		}
+
+		private static bool SegmentNeeded(Vector4[] points, int j, Vector4 a, float un, float ue, float s0, float s1, float half, float limit)
+		{
+			float rn = points[j].x - a.x, re = points[j].y - a.y, qn = points[j + 1].x - a.x, qe = points[j + 1].y - a.y;
+			var sa = rn * un + re * ue;
+			var sb = qn * un + qe * ue;
+			var gs = Mathf.Max(0f, Mathf.Max(Mathf.Min(sa, sb) - s1, s0 - Mathf.Max(sa, sb)));
+			var ha = -rn * ue + re * un;
+			var hb = -qn * ue + qe * un;
+			var low = Mathf.Min(ha, hb);
+			var high = Mathf.Max(ha, hb);
+			var g0 = Mathf.Max(0f, Mathf.Max(low + half, -half - high));
+			var g1 = Mathf.Max(0f, Mathf.Max(low - half, half - high));
+			var least = Mathf.Min(Mathf.Sqrt(gs * gs + g0 * g0), Mathf.Sqrt(gs * gs + g1 * g1)) - half;
+			return least <= limit;
 		}
 
 		/// <summary>Squared distance to a segment, its line's foot (fraction, unclamped) and how far past the segment's ends the foot lies, m.</summary>

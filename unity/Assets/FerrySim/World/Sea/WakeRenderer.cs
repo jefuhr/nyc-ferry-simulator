@@ -10,15 +10,18 @@ using UnityEngine.Rendering;
 namespace FerrySim.World.Sea
 {
 	/// <summary>
-	/// Draws the wakes of the own ship and nearby traffic (<see cref="WakeSources"/>) into a camera-centred 512 by 512 RG
-	/// half-float target covering 600 m, red the wake height (m) and green the foam (0..1), and hands it to the water through
+	/// Draws the wakes of the own ship and nearby traffic (<see cref="WakeSources"/>) into a camera-centred 384 by 384 RG
+	/// half-float target covering 600 m (1.5625 m texels: the 5 cm of ADR 0006 holds between texels too, and the pass fits
+	/// its 1.5 ms), red the wake height (m) and green the foam (0..1), and hands it to the water through
 	/// <see cref="SeaWakeHook"/>. One preallocated mesh of pieces hugging each source's wedge (<see cref="WakeSources.Pieces"/>:
-	/// a rectangle per segment of its track and a square per knot) is drawn additively by a fixed <see cref="CommandBuffer"/>
-	/// run with <see cref="Graphics.ExecuteCommandBuffer"/>: no renderer feature, no change to the URP assets. Each source draws
-	/// at its own depth with the depth test NotEqual, so where its pieces overlap a texel is shaded and added once. Each
-	/// fragment evaluates the core's Kelvin pattern from the segments of its source's track near it (<c>WakeRibbon.shader</c>;
-	/// <see cref="WakeShaderMirror"/> is its CPU twin), so the drawn traffic wakes follow
-	/// <see cref="TrafficWakeField.Elevation"/> to well within the 5 cm of ADR 0006 at every texel. The foam is broken into
+	/// a rectangle per segment of its track and a piece outside each turn, only those meeting the target) is drawn
+	/// additively by a fixed <see cref="CommandBuffer"/> run with <see cref="Graphics.ExecuteCommandBuffer"/>: no renderer
+	/// feature, no change to the URP assets. Each source draws at its own depth with the depth test NotEqual, so where its
+	/// pieces overlap a texel is shaded and added once. Each fragment evaluates the core's Kelvin pattern from the segments
+	/// of its source's track near it (<c>WakeRibbon.shader</c>; <see cref="WakeShaderMirror"/> is its CPU twin), so the
+	/// drawn traffic wakes follow <see cref="TrafficWakeField.Elevation"/> to well within the 5 cm of ADR 0006 at every
+	/// texel. Each piece visits only its window of the track's segments, the ones that can matter anywhere in it: the main
+	/// thread works it out for the pieces around turns, the vertex shader for the rectangles. The foam is broken into
 	/// patches by the water's ripple normal map (<see cref="WaterNormalMap"/>), sampled in world coordinates.
 	/// <para>
 	/// The target's centre snaps to its own texel grid, so texels stay fixed in the world as the camera moves. Drawing uses
@@ -33,7 +36,7 @@ namespace FerrySim.World.Sea
 	public sealed class WakeRenderer : MonoBehaviour
 	{
 		/// <summary>Texels a side.</summary>
-		public const int Resolution = 512;
+		public const int Resolution = 384;
 
 		/// <summary>Side of the square the target covers, m.</summary>
 		public const double Size = 600.0;
@@ -47,6 +50,7 @@ namespace FerrySim.World.Sea
 		private static readonly int AlongId = Shader.PropertyToID("_WakeAlong");
 		private static readonly int SourceId = Shader.PropertyToID("_WakeSource");
 		private static readonly int TransformId = Shader.PropertyToID("_WakeTransform");
+		private static readonly int WindowId = Shader.PropertyToID("_WakeWindow");
 		private static readonly int Kelvin0Id = Shader.PropertyToID("_WakeKelvin0");
 		private static readonly int Kelvin1Id = Shader.PropertyToID("_WakeKelvin1");
 		private static readonly int Kelvin2Id = Shader.PropertyToID("_WakeKelvin2");
@@ -71,6 +75,7 @@ namespace FerrySim.World.Sea
 
 		private readonly WakeSources _sources = new WakeSources();
 		private readonly Vector3[] _vertices = new Vector3[WakeSources.MaxPieces * 4];
+		private readonly Vector2[] _windows = new Vector2[WakeSources.MaxPieces * 4];
 		private readonly Stopwatch _watch = new Stopwatch();
 		private RenderTexture _target;
 		private Material _material;
@@ -150,8 +155,9 @@ namespace FerrySim.World.Sea
 			Drawing = _sources.Count > 0;
 			if (Drawing)
 			{
-				_sources.Pieces(_vertices);
+				_sources.Pieces(_vertices, _windows, 0.5 * Size, true);
 				_mesh.SetVertices(_vertices, 0, _vertices.Length);
+				_mesh.SetUVs(1, _windows, 0, _windows.Length);
 				_material.SetVector(NoiseOriginId, new Vector4((float)Modulo(CenterEast, NoisePeriod), (float)Modulo(CenterNorth, NoisePeriod),
 					1f / NoiseTileLarge, 1f / NoiseTileSmall));
 				_material.SetVectorArray(PointsId, _sources.PointData);
@@ -245,6 +251,7 @@ namespace FerrySim.World.Sea
 			_target.Create();
 			_material = new Material(shader) { name = "FerrySim wakes", hideFlags = HideFlags.DontSave };
 			_material.SetVector(TransformId, new Vector4((float)(2.0 / Size), SystemInfo.graphicsUVStartsAtTop ? -1f : 1f, WakeShaderMirror.SeamWidth, 0f));
+			_material.SetVector(WindowId, new Vector4((float)WakeSources.SegmentExtend, (float)WakeSources.SegmentWindowLimit, 0f, 0f));
 			_material.SetVector(Kelvin0Id, new Vector4(WakeShaderMirror.HalfAngle, WakeShaderMirror.EdgeWidth, WakeShaderMirror.TanOuter, WakeShaderMirror.TransverseShare));
 			_material.SetVector(Kelvin1Id, new Vector4(WakeShaderMirror.AmplitudeCoefficient, WakeShaderMirror.HighFroude, WakeShaderMirror.NearField, WakeShaderMirror.Gravity));
 			_material.SetVector(Kelvin2Id, new Vector4(WakeShaderMirror.SpeedCutoff, WakeShaderMirror.SpeedFull, WakeShaderMirror.AgeLimit, WakeShaderMirror.AgeFadeStart));
@@ -264,7 +271,7 @@ namespace FerrySim.World.Sea
 			for (var piece = 0; piece < WakeSources.MaxPieces; piece++)
 			{
 				var slot = piece / WakeSources.PiecesPerSource;
-				for (var k = 0; k < 4; k++) slots[piece * 4 + k] = new Vector2(slot, 0f);
+				for (var k = 0; k < 4; k++) slots[piece * 4 + k] = new Vector2(slot, piece % WakeSources.PiecesPerSource);
 				// Four corners in order around the piece; drawn with culling off.
 				var v = piece * 4;
 				var i = piece * 6;
@@ -277,6 +284,7 @@ namespace FerrySim.World.Sea
 			}
 
 			_mesh.SetUVs(0, slots);
+			_mesh.SetUVs(1, _windows);
 			_mesh.SetTriangles(indices, 0);
 			_mesh.bounds = new Bounds(Vector3.zero, new Vector3((float)Size * 4, (float)Size * 4, 10f));
 
