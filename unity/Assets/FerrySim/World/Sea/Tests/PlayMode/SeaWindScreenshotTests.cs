@@ -99,15 +99,19 @@ namespace FerrySim.World.Sea.Tests
 			Save(calm, "sea-wind-calm.png");
 			Assert.That(MeanAbsoluteDifference(none, calm, 0, Height), Is.Zero, "a calm sea draws today's calm picture");
 
-			// Near the camera the roughness is drawn detail; far away it is statistical: less mirror-like sky.
+			// Near the camera the roughness is drawn detail; far away it is statistical: less mirror-like sky. The far
+			// patches (900 m to 4 km) are judged from 40 m up, where they span enough rows.
 			var along = new Vector2(-1350f, -300f).normalized;
+			yield return Look(-2150, -600, 40, -3500, -900);
 			var farFrom = Row(-2150 + along.x * 900, -600 + along.y * 900);
 			var farTo = Row(-2150 + along.x * 4000, -600 + along.y * 4000);
-			var calmFar = MeanLuminance(calm, farFrom, farTo);
+			var calmFar = MeanLuminance(Capture(), farFrom, farTo);
+			Assert.That(farTo - farFrom, Is.GreaterThan(15), "the far band is tall enough to judge");
 			var ratios = new List<double>();
 			var fars = new List<double>();
 			foreach (var speed in Winds)
 			{
+				yield return Look(-2150, -600, 5, -3500, -900);
 				yield return Sea(Breeze(speed));
 				var rough = Capture();
 				Save(rough, string.Format(CultureInfo.InvariantCulture, "sea-wind-{0:00}ms.png", speed));
@@ -117,7 +121,8 @@ namespace FerrySim.World.Sea.Tests
 				_material.SetFloat("_WindRoughness", 1f);
 				yield return null;
 				var ratio = FineDetail(rough, 0, Height / 4) / FineDetail(smooth, 0, Height / 4);
-				var far = MeanLuminance(rough, farFrom, farTo);
+				yield return Look(-2150, -600, 40, -3500, -900);
+				var far = MeanLuminance(Capture(), farFrom, farTo);
 				Debug.Log(string.Format(CultureInfo.InvariantCulture,
 					"{0} m/s: near-field fine detail with roughness / without {1:F3}; far water (rows {2}-{3}) mean luminance {4:F4} (calm {5:F4})",
 					speed, ratio, farFrom, farTo, far, calmFar));
@@ -160,20 +165,28 @@ namespace FerrySim.World.Sea.Tests
 		[UnityTest]
 		public IEnumerator Roughness_HasNoBrightnessStep_AcrossTheClipmapFade()
 		{
-			// From 60 m up looking north across the 400-560 m fade: inside it the waves shade the water, outside the same
-			// slopes are statistical roughness. The water's brightness relative to calm must not step between a band just
-			// inside the fade and a band just outside it.
-			yield return Look(-2150, -600, 60, -3650, -600);
+			// From 120 m up looking north across the 400-560 m fade: inside it the waves shade the water, outside the same
+			// slopes are statistical roughness. Rough water darkens more toward grazing, so the windy / calm brightness
+			// ratio falls with distance on both sides; a step is the change across the fade beyond what the trends on
+			// either side (two 70 m bands each) predict.
+			yield return Look(-2150, -600, 120, -3050, -600);
 			yield return Sea(null);
 			var calm = Capture();
 			yield return Sea(Breeze(12));
 			var windy = Capture();
 			Save(windy, "sea-wind-fade-12ms.png");
-			var centreNorth = SeaClipmapLayout.Snap(-2150);
-			var inside = BandRatio(windy, calm, Row(centreNorth - 330, -600), Row(centreNorth - 400, -600));
-			var outside = BandRatio(windy, calm, Row(centreNorth - 570, -600), Row(centreNorth - 640, -600));
-			Debug.Log(string.Format(CultureInfo.InvariantCulture, "Across the fade at 12 m/s: windy / calm luminance {0:F4} at 330-400 m, {1:F4} at 570-640 m", inside, outside));
-			Assert.That(Math.Abs(inside - outside), Is.LessThan(0.03), "no brightness step across the fade");
+			var centre = SeaClipmapLayout.Snap(-2150);
+			double Band(double near, double far) => BandRatio(windy, calm, Row(centre - near, -600), Row(centre - far, -600));
+			var inner = Band(260, 330);
+			var inside = Band(330, 400);
+			var outside = Band(560, 630);
+			var outer = Band(630, 700);
+			var trend = 0.5 * ((inside - inner) + (outer - outside)) / 70.0;
+			var step = outside - inside - trend * 230.0;
+			Debug.Log(string.Format(CultureInfo.InvariantCulture,
+				"Across the fade at 12 m/s, windy / calm luminance: {0:F4} at 260-330 m, {1:F4} at 330-400 m, {2:F4} at 560-630 m, {3:F4} at 630-700 m; step beyond the trend {4:F4}",
+				inner, inside, outside, outer, step));
+			Assert.That(Math.Abs(step), Is.LessThan(0.03), "no brightness step across the fade");
 		}
 
 		/// <summary>Mean luminance of the middle fifth of columns in rows [from, to) of one frame over another's.</summary>
@@ -207,6 +220,7 @@ namespace FerrySim.World.Sea.Tests
 				ferry = UnityEngine.Object.Instantiate(prefab, _waterRoot.transform);
 				ferry.transform.position = At(-2250, -650, 0);
 				ferry.transform.rotation = Quaternion.LookRotation(At(-2350, -700, 0) - At(-2250, -650, 0), Vector3.up);
+				foreach (var child in ferry.GetComponentsInChildren<Transform>(true)) child.gameObject.layer = 0;
 			}
 
 			try
@@ -215,8 +229,21 @@ namespace FerrySim.World.Sea.Tests
 				yield return Sea(breeze);
 				var chase = Capture();
 				Save(chase, "sea-wind-chase-12ms.png");
+				if (ferry != null)
+				{
+					var renderers = ferry.GetComponentsInChildren<Renderer>();
+					var bounds = renderers.Length > 0 ? renderers[0].bounds : new Bounds(ferry.transform.position, Vector3.zero);
+					foreach (var r in renderers) bounds.Encapsulate(r.bounds);
+					var viewport = _camera.WorldToViewportPoint(bounds.center);
+					Debug.Log($"Chase view: ferry {renderers.Length} renderers, bounds centre {bounds.center} size {bounds.size}, viewport {viewport}, camera {_camera.transform.position}");
+					ferry.SetActive(false);
+					yield return null;
+					var without = Capture();
+					var shown = ChangedFraction(chase, without, 0, Height);
+					Debug.Log($"Chase view: the ferry changes {shown:P1} of the frame");
+					Assert.That(shown, Is.GreaterThan(0.01), "the ferry is in the chase view for scale");
+				}
 				AssertWaterBelowHorizon(chase);
-				if (ferry != null) ferry.SetActive(false);
 
 				yield return Look(-2150, -600, 5, -3500, -900);
 				sun.SetLocalTime(2026, 6, 15, 20.75);
@@ -239,6 +266,69 @@ namespace FerrySim.World.Sea.Tests
 			}
 
 			Assert.That(prefab, Is.Not.Null, "the K-class model is in Resources for scale");
+		}
+
+		[UnityTest]
+		public IEnumerator Performance_WindRoughnessCost_NearAndOnTheFarPatches()
+		{
+			// 1920x1080, the 12 m/s sea over 15 km. The roughness knob isolates the roughness's own cost: from the wheelhouse
+			// (mostly clipmap) and from 40 m (mostly far patches, where the roughness is statistical only).
+			var target = new RenderTexture(Width * 3 / 2, Height * 3 / 2, 24) { name = "SeaWindPerformanceTarget" };
+			_temporary.Add(target);
+			var previous = _camera.targetTexture;
+			var breeze = Breeze(12);
+			var results = new List<(string Name, List<double> Render)>();
+			try
+			{
+				_camera.targetTexture = target;
+				foreach (var (name, above, roughness) in new[]
+					{
+						("wheelhouse, roughness on", 5.0, 1f), ("wheelhouse, roughness off", 5.0, 0f),
+						("40 m, far patches, roughness on", 40.0, 1f), ("40 m, far patches, roughness off", 40.0, 0f),
+						("wheelhouse, roughness on (repeat)", 5.0, 1f), ("wheelhouse, roughness off (repeat)", 5.0, 0f),
+						("40 m, far patches, roughness on (repeat)", 40.0, 1f), ("40 m, far patches, roughness off (repeat)", 40.0, 0f),
+					})
+				{
+					yield return Look(-2150, -600, above, -3500, -900);
+					_material.SetFloat("_WindRoughness", roughness);
+					yield return Sea(breeze);
+					for (var i = 0; i < 20; i++)
+					{
+						_simTime += 1.0 / 60.0;
+						yield return null;
+					}
+
+					var renders = new List<double>();
+					var stopwatch = new System.Diagnostics.Stopwatch();
+					for (var i = 0; i < 60; i++)
+					{
+						_simTime += 1.0 / 60.0;
+						yield return null;
+						stopwatch.Restart();
+						_camera.Render();
+						UnityEngine.Rendering.AsyncGPUReadback.Request(target, 0, 0, 1, 0, 1, 0, 1).WaitForCompletion();
+						stopwatch.Stop();
+						renders.Add(stopwatch.Elapsed.TotalMilliseconds);
+					}
+
+					results.Add((name, renders));
+				}
+			}
+			finally
+			{
+				_camera.targetTexture = previous;
+				_material.SetFloat("_WindRoughness", 1f);
+			}
+
+			var report = new System.Text.StringBuilder("{\n\t\"context\": \"Unity editor, batchmode PlayMode, URP, 1920x1080, 12 m/s over 15 km; render = Camera.Render plus a 1-pixel GPU readback.\",\n\t\"cases\": [\n");
+			for (var i = 0; i < results.Count; i++)
+			{
+				report.AppendFormat(CultureInfo.InvariantCulture, "\t\t{{ \"name\": \"{0}\", \"render_ms\": {1} }}{2}\n", results[i].Name, Json(results[i].Render), i < results.Count - 1 ? "," : "");
+				Debug.Log($"Sea wind performance, {results[i].Name}: render {Summary(results[i].Render)}");
+			}
+
+			report.Append("\t]\n}\n");
+			System.IO.File.WriteAllText(System.IO.Path.Combine(ArtifactDirectory, "sea-wind-performance.json"), report.ToString());
 		}
 
 		/// <summary>Mean absolute luminance step between neighbouring pixels in rows [from, to): the frame's finest detail.</summary>

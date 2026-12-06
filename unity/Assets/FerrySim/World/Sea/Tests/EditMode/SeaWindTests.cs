@@ -56,37 +56,45 @@ namespace FerrySim.World.Sea.Tests
 		}
 
 		[Test]
-		public void FoamThreshold_GivesTheWhitecapCoverage_AndNoneInLightAir()
+		public void FoamLevel_GivesTheWhitecapCoverage_AndNoneInLightAir()
 		{
 			foreach (var speed in new[] { 5.0, 8, 12, 16 })
 			{
 				var table = new SeaComponentTable();
 				Source(speed, true).Fill(AnchorNorth, AnchorEast, table);
-				var deviation = Math.Sqrt(SeaWind.ResolvedSlopeVariance(table));
+				var calibration = new SeaFoamCalibration();
+				calibration.Update(table, speed);
 				var target = SeaWind.WhitecapCoverage(speed);
-				var threshold = SeaWind.FoamThreshold(target, deviation);
-				Assert.That(SeaWind.ModelCoverage(threshold, deviation), Is.EqualTo(target).Within(0.01 * target), $"{speed} m/s");
+				Assert.That(calibration.Deviation, Is.EqualTo(Math.Sqrt(SeaWind.ResolvedSlopeVariance(table))).Within(1e-12));
+				Assert.That(calibration.Coverage(calibration.Level, SeaFoamCalibration.Spread(true)), Is.EqualTo(target).Within(0.01 * target), $"{speed} m/s");
+				Assert.That(calibration.Coverage(calibration.CleanLevel, SeaFoamCalibration.Spread(false)), Is.EqualTo(target).Within(0.01 * target), $"{speed} m/s, breakup off");
+				Debug.Log($"{speed} m/s: crest deviation {calibration.Deviation:F3}, level {calibration.Level:F2} (breakup off {calibration.CleanLevel:F2}) deviations for {target:P2}");
 			}
 
-			Assert.That(SeaWind.FoamThreshold(SeaWind.WhitecapCoverage(3), 0.2), Is.GreaterThanOrEqualTo(1e5), "no foam below about 4 m/s");
+			var light = new SeaComponentTable();
+			Source(3, true).Fill(AnchorNorth, AnchorEast, light);
+			var none = new SeaFoamCalibration();
+			none.Update(light, 3);
+			Assert.That(none.Level, Is.GreaterThanOrEqualTo(SeaWind.NoFoam), "no foam below about 4 m/s");
+			Assert.That(none.CleanLevel, Is.GreaterThanOrEqualTo(SeaWind.NoFoam));
 		}
 
 		[Test]
-		public void CoverageModel_MatchesTheRealComponents_SampledDirectly()
+		public void FoamLevel_MatchesTheRealComponents_SampledInSpace()
 		{
-			// The threshold assumes Gaussian crests and treats the delayed crests as independent. Check that against the
-			// core's own components: draw the crest now and 1.5 s and 3 s ago at many points, add the same breakup and
-			// streak terms the shader adds, and count foam the way the shader shows it.
-			foreach (var speed in new[] { 8.0, 12, 16 })
+			// The calibration draws random phases. Check it against the core's own components at many surface points:
+			// the crest now and 0.6 s and 1.2 s ago, the same breakup and streak terms the shader adds, foam counted the
+			// way the shader shows it.
+			foreach (var speed in new[] { 5.0, 8, 12, 16 })
 			{
 				var table = new SeaComponentTable();
 				Source(speed, true).Fill(AnchorNorth, AnchorEast, table);
-				var deviation = Math.Sqrt(SeaWind.ResolvedSlopeVariance(table));
+				var calibration = new SeaFoamCalibration();
+				calibration.Update(table, speed);
 				var target = SeaWind.WhitecapCoverage(speed);
-				var threshold = SeaWind.FoamThreshold(target, deviation);
 				var random = new System.Random(17);
 				var foam = 0;
-				const int samples = 40000;
+				const int samples = 60000;
 				for (var s = 0; s < samples; s++)
 				{
 					var north = AnchorNorth + (random.NextDouble() - 0.5) * 400;
@@ -96,7 +104,7 @@ namespace FerrySim.World.Sea.Tests
 					var now = Crest(table, north, east, 0);
 					var first = Crest(table, north, east, SeaWind.PastDelayFirst);
 					var second = Crest(table, north, east, SeaWind.PastDelaySecond);
-					if (SeaWind.FoamIntensity(now, first, second, threshold, deviation, breakup, streak) > SeaWind.VisibleFoam)
+					if (SeaWind.FoamIntensity(now, first, second, calibration.Level, calibration.Deviation, breakup, streak) > SeaWind.VisibleFoam)
 					{
 						foam++;
 					}
