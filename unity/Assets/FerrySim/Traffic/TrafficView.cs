@@ -37,6 +37,18 @@ namespace FerrySim.Traffic
 		/// <summary>How far a hull moves before its water height is looked up again, m (the drawn surface changes by millimetres over it).</summary>
 		private const double HeightCacheDistance = 20.0;
 
+		/// <summary>Hull length at which a traffic hull shows half the sea's motion, m. An estimate.</summary>
+		public const double BobLength = 60.0;
+
+		/// <summary>
+		/// Distance from the camera beyond which traffic hulls do not bob, m. Estimate: there a 1080-line, 60° view's pixel is about
+		/// a metre across, larger than any bob, and the three sea lookups a hull costs are saved.
+		/// </summary>
+		public const double BobRange = 1000.0;
+
+		/// <summary>Distance from the camera at which the bob starts fading out toward <see cref="BobRange"/>, m.</summary>
+		public const double BobFadeStart = 700.0;
+
 		[SerializeField]
 		private VesselSimulationRunner runner;
 
@@ -92,6 +104,9 @@ namespace FerrySim.Traffic
 		/// <summary>Hulls drawn this frame.</summary>
 		public int ShownCount { get; private set; }
 
+		/// <summary>Harbor hulls that bobbed on <see cref="Sea"/> in the last placement (within <see cref="BobRange"/> of the camera).</summary>
+		public int BobbedCount { get; private set; }
+
 		public int RosterCount => _built?.Pack.Vessels.Count ?? 0;
 		/// <summary>All present targets, excluding leave-out, including those outside render coverage/range.</summary>
 		public int ActiveCount { get; private set; }
@@ -135,6 +150,13 @@ namespace FerrySim.Traffic
 
 		/// <summary>The same run-clock sky as the own vessel; its navigation-light threshold differs from the panel palette.</summary>
 		public SunController Sun { get; set; }
+
+		/// <summary>
+		/// The sea traffic hulls bob on, harbor adapter only: hulls drawn in detail take a small heave, roll and pitch from it
+		/// (<see cref="BobScale"/>). Null, or a calm sea, places them exactly as without a sea. Only drawn: the replay, the
+		/// monitor, CPA, collisions and recordings never see it.
+		/// </summary>
+		public ISeaSurface Sea { get; set; }
 
 		/// <summary>Allows a paired rendering-cost measurement with hull lights off.</summary>
 		public bool NavigationLightsEnabled { get; set; } = true;
@@ -426,7 +448,7 @@ namespace FerrySim.Traffic
 			var lightsOn = NavigationLightsEnabled && Sun != null && Daylight.ShowsNavigationLights(Sun.Sun, Sun.VisibilityMetres);
 			var extinction = SignalLightOptics.LightExtinction(Sun != null ? Sun.VisibilityMetres : 0);
 			var threshold = SignalLightOptics.ThresholdLux(Sun != null ? Sun.Sun.ApparentElevationDegrees : 90);
-			ActiveCount = ShownCount = LightsDrawn = ActivationChanges = MissingTargets = 0;
+			ActiveCount = ShownCount = BobbedCount = LightsDrawn = ActivationChanges = MissingTargets = 0;
 			for (var vessel = 0; vessel < _hullIndices.Length; vessel++)
 			{
 				var index = _hullIndices[vessel];
@@ -456,7 +478,17 @@ namespace FerrySim.Traffic
 				var lightDistance = Math.Max(0.01, distance - hull.Length - hull.Beam - hull.Height - 2);
 				var signal = lightsOn && (!hasCamera || SignalLightOptics.Illuminance(hull.MaximumLightIntensity, lightDistance, extinction) >= threshold);
 				if (!detail && !signal) { HideHarborHull(index); continue; }
-				TrafficGlobeLattice.Place(_georeference, _transforms[index], position, up, north, sample.Heading);
+				var sea = Sea;
+				var bob = detail && sea != null && !sea.IsCalm ? BobFade(distance) : 0.0;
+				if (bob > 0.0 && Bob(sea, hull, sample, time, bob, out var heave, out var roll, out var pitch))
+				{
+					BobbedCount++;
+					TrafficGlobeLattice.Place(_georeference, _transforms[index], position + up * heave, up, north, sample.Heading, roll, pitch);
+				}
+				else
+				{
+					TrafficGlobeLattice.Place(_georeference, _transforms[index], position, up, north, sample.Heading);
+				}
 				hull.ShowDetail(detail);
 				hull.NavigationLights.On = lightsOn;
 				hull.Follow(sample, runner.TrafficMonitor != null && runner.TrafficMonitor.IsAlarmed(vessel),
@@ -474,6 +506,51 @@ namespace FerrySim.Traffic
 			_totalMilliseconds += LastMilliseconds;
 			_frames++;
 		}
+
+		/// <summary>
+		/// A shown hull's visual bob on the sea: heave from the elevation at its centre, pitch from the rise to its bow and roll
+		/// from the rise to its starboard side, all scaled by <see cref="BobScale"/> and <paramref name="fade"/>. False (no bob)
+		/// for a non-finite sea.
+		/// </summary>
+		private static bool Bob(ISeaSurface sea, TrafficHull hull, TrafficSample sample, double time, double fade, out double heave, out double roll, out double pitch)
+		{
+			heave = roll = pitch = 0.0;
+			var halfLength = 0.5 * hull.Length;
+			var halfBeam = 0.5 * hull.Beam;
+			if (!(halfLength > 0) || !(halfBeam > 0))
+			{
+				return false;
+			}
+
+			var cos = Math.Cos(sample.Heading);
+			var sin = Math.Sin(sample.Heading);
+			var centre = sea.Elevation(sample.North, sample.East, time);
+			var bow = sea.Elevation(sample.North + halfLength * cos, sample.East + halfLength * sin, time);
+			var starboard = sea.Elevation(sample.North - halfBeam * sin, sample.East + halfBeam * cos, time);
+			var scale = BobScale(hull.Length) * fade;
+			heave = centre * scale;
+			pitch = Math.Atan((bow - centre) / halfLength) * scale;
+			roll = -Math.Atan((starboard - centre) / halfBeam) * scale;
+			return !double.IsNaN(heave + pitch + roll) && !double.IsInfinity(heave + pitch + roll);
+		}
+
+		/// <summary>
+		/// 1 for a hull up to <see cref="BobFadeStart"/> from the camera (and with no camera, distance 0), 0 from
+		/// <see cref="BobRange"/> on, smooth between: farther hulls are placed exactly as without a sea, and cost no sea lookups.
+		/// </summary>
+		public static double BobFade(double distance)
+		{
+			if (!(distance > BobFadeStart)) return 1.0;
+			if (!(distance < BobRange)) return 0.0;
+			var u = (distance - BobFadeStart) / (BobRange - BobFadeStart);
+			return 1.0 - u * u * (3.0 - 2.0 * u);
+		}
+
+		/// <summary>
+		/// How much of the sea a traffic hull of <paramref name="length"/> m shows: 1 / (1 + (L / <see cref="BobLength"/>)²), so a
+		/// 26 m ferry takes 84% and a 300 m ship 4%. An estimate standing in for the averaging over a long waterplane.
+		/// </summary>
+		public static double BobScale(double length) => 1.0 / (1.0 + (length / BobLength) * (length / BobLength));
 
 		private void HideHarborHull(int index)
 		{
@@ -589,7 +666,7 @@ namespace FerrySim.Traffic
 				}
 			}
 
-			ShownCount = ActiveCount = LightsDrawn = ActivationChanges = MissingTargets = 0;
+			ShownCount = BobbedCount = ActiveCount = LightsDrawn = ActivationChanges = MissingTargets = 0;
 		}
 
 		private void Clear()
@@ -617,7 +694,7 @@ namespace FerrySim.Traffic
 			_transforms = Array.Empty<Transform>();
 			_active = Array.Empty<bool>();
 			_built = null;
-			ShownCount = ActiveCount = LightsDrawn = ActivationChanges = MissingTargets = 0;
+			ShownCount = BobbedCount = ActiveCount = LightsDrawn = ActivationChanges = MissingTargets = 0;
 			PlacedTime = double.NaN;
 		}
 
