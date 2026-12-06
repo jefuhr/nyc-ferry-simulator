@@ -34,6 +34,7 @@ Shader "FerrySim/Water"
 		_FoamColor ("Foam Colour", Color) = (0.90, 0.93, 0.94, 1)
 		_FoamCrestStart ("Foam Starts At Crest Steepness (sum of A k)", Float) = 0.22
 		_FoamCrestEnd ("Foam Full At Crest Steepness", Float) = 0.4
+		_FoamBreakup ("Whitecap Breakup", Range(0, 1)) = 1
 		_ShoreFoamThickness ("Shore Foam Water Thickness (m)", Float) = 0.8
 		_ShoreFoamAmplitude ("Shore Foam Full At Wave Amplitude (m)", Float) = 0.6
 		[HideInInspector] _WaterOriginHi ("World Origin East/North (64 m multiple)", Vector) = (0, 0, 0, 0)
@@ -90,6 +91,7 @@ Shader "FerrySim/Water"
 				half4 _FoamColor;
 				float _FoamCrestStart;
 				float _FoamCrestEnd;
+				float _FoamBreakup;
 				float _ShoreFoamThickness;
 				float _ShoreFoamAmplitude;
 				float4 _WaterOriginHi;
@@ -253,7 +255,21 @@ Shader "FerrySim/Water"
 				// Foam: steep crests, the shoreline (thin water) when there are waves, and wakes. All zero with no sea.
 				if (_WaterFlags.z > 0.5)
 				{
-					float crestFoam = SeaSmoothStep(_FoamCrestStart, _FoamCrestEnd, crest);
+					// Whitecaps scatter: the crest threshold shifts with the ripple map read at two world scales (31 m and
+					// 89 m tiles: 3 to 45 m features, around the 10 to 15 m spacing of the crest lattice the few short
+					// components make), so crests on that lattice foam at random instead of in rows. Shading only. The
+					// noise has a standard deviation of about 0.17; the mean shift of 0.045 keeps the total foam cover
+					// within about 10 % of the unbroken threshold.
+					float breakup = 0.0;
+					if (_FoamBreakup > 0.0)
+					{
+						half2 coarse = SAMPLE_TEXTURE2D(_FerrySimWaterNormals, sampler_FerrySimWaterNormals, eastNorth / 31.0).rg;
+						half2 broad = SAMPLE_TEXTURE2D(_FerrySimWaterNormals, sampler_FerrySimWaterNormals, eastNorth.yx / 89.0 + 0.37).rg;
+						float noise = clamp(((coarse.x * 2.0 - 1.0) + (broad.y * 2.0 - 1.0)) / 0.17, -2.5, 2.5);
+						breakup = _FoamBreakup * (0.09 * noise + 0.045);
+					}
+
+					float crestFoam = SeaSmoothStep(_FoamCrestStart + breakup, _FoamCrestEnd + breakup, crest);
 					float shoreFoam = (1.0 - saturate(thickness / max(_ShoreFoamThickness, 1e-3))) * saturate(energy / max(_ShoreFoamAmplitude, 1e-3));
 					float foam = saturate(max(crestFoam, shoreFoam) + SeaWake(rel).y * input.fade);
 					half pattern = 0.5h * (rippleA.x + rippleB.y);

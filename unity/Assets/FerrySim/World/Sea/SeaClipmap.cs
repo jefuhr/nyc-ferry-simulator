@@ -19,8 +19,9 @@ namespace FerrySim.World.Sea
 	/// rebuilt. Every frame the still water (datum plus the run's tide, the same gauge weights the 100 m patches bake) is
 	/// sampled on the datum's own lattice nodes, the source fills the component table at the centre, and everything is
 	/// uploaded as shader globals. The clipmap draws only the 100 m cells the harbor patches draw, and the patches skip
-	/// their fragments inside its square, so the two never overlap or z-fight. With no source, or a calm sea, the clipmap
-	/// hides itself and the patches draw everything exactly as before.
+	/// their fragments inside its square, so the two never overlap or z-fight. A calm sea with a wake set on
+	/// <see cref="SeaWakeHook"/> still draws: the still water plus the wake. With no source (no clock for the tide), or a
+	/// calm sea and no wake, the clipmap hides itself and the patches draw everything exactly as before.
 	/// </para>
 	/// Nothing here allocates per frame. Never supplies depth or contact geometry.
 	/// </summary>
@@ -159,7 +160,8 @@ namespace FerrySim.World.Sea
 				_table.Reset(CenterNorth, CenterEast, 0);
 			}
 
-			Drawing = _table.Count > 0;
+			// Waves, or a wake on calm water. The source supplies the simulation time, so without one there is nothing to draw.
+			Drawing = source != null && (_table.Count > 0 || SeaWakeHook.Active);
 			if (Drawing)
 			{
 				_state.PackWaves(_table);
