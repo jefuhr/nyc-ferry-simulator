@@ -61,6 +61,24 @@ namespace FerrySim.HarborWater
 				new double3(-Math.Sin(lat) * Math.Cos(lon), -Math.Sin(lat) * Math.Sin(lon), Math.Cos(lat)));
 		}
 
+		/// <summary>
+		/// A frame on the ellipsoid at a world position whose east and north axes follow the world grid's east and north
+		/// directions there (projected into the local horizontal plane), not the local meridian. Over a few hundred metres
+		/// its x/z then equal world east/north offsets to within a few parts per million, so a mesh moved in whole world
+		/// grid steps lands on the same world points.
+		/// </summary>
+		public static WaterFrame AlignedAtNorthEast(double north, double east)
+		{
+			var local = AtNorthEast(north, east);
+			const double step = 50.0;
+			var towardEast = Ecef(north, east + step, 0) - Ecef(north, east - step, 0);
+			var horizontal = math.normalize(towardEast - local.Up * math.dot(towardEast, local.Up));
+			return new WaterFrame(local.OriginEcef, horizontal, local.Up, math.cross(local.Up, horizontal));
+		}
+
+		/// <summary>The frame as a Cesium local-to-ECEF matrix: columns east (x), up (y), north (z) and the origin.</summary>
+		public double4x4 LocalToEcef => new double4x4(new double4(East, 0), new double4(Up, 0), new double4(North, 0), new double4(OriginEcef, 1));
+
 		/// <summary>Subtracts the anchor in double precision before projecting into the local frame.</summary>
 		public double3 ToLocal(double3 ecef) => DirectionToLocal(ecef - OriginEcef);
 
@@ -127,6 +145,22 @@ namespace FerrySim.HarborWater
 			var latitude = math.radians(position.LatitudeDegrees);
 			var longitude = math.radians(position.LongitudeDegrees);
 			var up = new double3(Math.Cos(latitude) * Math.Cos(longitude), Math.Cos(latitude) * Math.Sin(longitude), Math.Sin(latitude));
+			GaugeWeights(north, east, weights, offset);
+			return new WaterNode(frame.ToLocal(WaterFrame.Ecef(position, height)), frame.DirectionToLocal(up), offset);
+		}
+
+		/// <summary>
+		/// Writes the normalized inverse-distance gauge weights of a point into caller-owned storage, the same weights
+		/// <see cref="BakeNode"/> bakes. Needs no datum coverage and allocates nothing; the tide there is the weighted sum of
+		/// <see cref="SampleGaugeLevels"/>.
+		/// </summary>
+		public void GaugeWeights(double north, double east, double[] weights, int offset)
+		{
+			if (weights == null || offset < 0 || offset > weights.Length - GaugeCount)
+			{
+				throw new ArgumentException("Gauge weight storage is too small.", nameof(weights));
+			}
+
 			var gauges = Environment.Pack.WaterLevelStations;
 			var total = 0.0;
 			var atStation = -1;
@@ -149,8 +183,6 @@ namespace FerrySim.HarborWater
 			{
 				weights[offset + i] = atStation >= 0 ? (i == atStation ? 1.0 : 0.0) : weights[offset + i] / total;
 			}
-
-			return new WaterNode(frame.ToLocal(WaterFrame.Ecef(position, height)), frame.DirectionToLocal(up), offset);
 		}
 
 		/// <summary>Samples each gauge once at render time into caller storage, with the same coverage clamp as DataEnvironment.</summary>
