@@ -32,7 +32,7 @@ float4 _FerrySimSeaDelay[FERRYSIM_SEA_MAX_COMPONENTS];  // per component: (cos, 
 float4 _FerrySimSeaWind;           // (down-wind unit east, north, wind speed m/s, detail mean square slope); zero in calm air
 float4 _FerrySimSeaFoam;           // (whitecap level, crest deviation at the anchor, sharpening per deviation, level without breakup)
 float4 _FerrySimSeaDetail;         // roughness layers 0 and 1: (along, across) texture offsets
-float4 _FerrySimSeaDetailStreak;   // streak layer: (along, across) texture offsets
+float4 _FerrySimSeaDetailStreak;   // streak layer (along, across) texture offsets; z: whitecap cover where not drawn
 
 // The detail frame's tiles (SeaDetailFrame.AlongTile and AcrossTile): change both together.
 #define FERRYSIM_SEA_DETAIL0 float2(4.1, 5.3)

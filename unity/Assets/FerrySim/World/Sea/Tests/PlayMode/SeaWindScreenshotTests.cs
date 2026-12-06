@@ -121,8 +121,12 @@ namespace FerrySim.World.Sea.Tests
 				_material.SetFloat("_WindRoughness", 1f);
 				yield return null;
 				var ratio = FineDetail(rough, 0, Height / 4) / FineDetail(smooth, 0, Height / 4);
+				// The reflection alone: whitecaps (drawn, and their mean cover far away) whiten rough water on their own.
 				yield return Look(-2150, -600, 40, -3500, -900);
+				_material.SetFloat("_FoamDiagnostic", 2f);
+				yield return null;
 				var far = MeanLuminance(Capture(), farFrom, farTo);
+				_material.SetFloat("_FoamDiagnostic", 0f);
 				Debug.Log(string.Format(CultureInfo.InvariantCulture,
 					"{0} m/s: near-field fine detail with roughness / without {1:F3}; far water (rows {2}-{3}) mean luminance {4:F4} (calm {5:F4})",
 					speed, ratio, farFrom, farTo, far, calmFar));
@@ -165,28 +169,41 @@ namespace FerrySim.World.Sea.Tests
 		[UnityTest]
 		public IEnumerator Roughness_HasNoBrightnessStep_AcrossTheClipmapFade()
 		{
-			// From 120 m up looking north across the 400-560 m fade: inside it the waves shade the water, outside the same
-			// slopes are statistical roughness. Rough water darkens more toward grazing, so the windy / calm brightness
-			// ratio falls with distance on both sides; a step is the change across the fade beyond what the trends on
-			// either side (two 70 m bands each) predict.
+			// From 120 m up looking north across the 400-560 m fade. Past the fade the far patches draw the waves' slopes
+			// and whitecaps statistically. The same frame drawn all statistically (the clipmap hidden, the patches drawing
+			// under it with the same wind) shows what the far water would look like there: the drawn sea just inside the
+			// fade must be as bright, or the fade would step. Just past the fade both are the patches.
 			yield return Look(-2150, -600, 120, -3050, -600);
-			yield return Sea(null);
-			var calm = Capture();
-			yield return Sea(Breeze(12));
-			var windy = Capture();
-			Save(windy, "sea-wind-fade-12ms.png");
 			var centre = SeaClipmapLayout.Snap(-2150);
-			double Band(double near, double far) => BandRatio(windy, calm, Row(centre - near, -600), Row(centre - far, -600));
-			var inner = Band(260, 330);
-			var inside = Band(330, 400);
-			var outside = Band(560, 630);
-			var outer = Band(630, 700);
-			var trend = 0.5 * ((inside - inner) + (outer - outside)) / 70.0;
-			var step = outside - inside - trend * 230.0;
-			Debug.Log(string.Format(CultureInfo.InvariantCulture,
-				"Across the fade at 12 m/s, windy / calm luminance: {0:F4} at 260-330 m, {1:F4} at 330-400 m, {2:F4} at 560-630 m, {3:F4} at 630-700 m; step beyond the trend {4:F4}",
-				inner, inside, outside, outer, step));
-			Assert.That(Math.Abs(step), Is.LessThan(0.03), "no brightness step across the fade");
+			var steps = new List<(double Speed, double Inside, double Outside)>();
+			foreach (var speed in new[] { 8.0, 12, 16 })
+			{
+				yield return Sea(Breeze(speed));
+				var drawn = Capture();
+				_clipmap.FollowsCamera = false;
+				_clipmap.GetComponent<MeshRenderer>().enabled = false;
+				Shader.SetGlobalVector(SeaShaderState.ClipId, Vector4.zero);
+				var statistical = Capture();
+				if (speed == 12)
+				{
+					Save(drawn, "sea-wind-fade-12ms.png");
+					Save(statistical, "sea-wind-fade-12ms-statistical.png");
+				}
+
+				_clipmap.FollowsCamera = true;
+				yield return null;
+				var inside = BandRatio(drawn, statistical, Row(centre - 330, -600), Row(centre - 400, -600));
+				var outside = BandRatio(drawn, statistical, Row(centre - 570, -600), Row(centre - 640, -600));
+				Debug.Log(string.Format(CultureInfo.InvariantCulture,
+					"Across the fade at {0} m/s, drawn / statistical luminance: {1:F4} at 330-400 m (inside), {2:F4} at 570-640 m (outside)", speed, inside, outside));
+				steps.Add((speed, inside, outside));
+			}
+
+			foreach (var (speed, inside, outside) in steps)
+			{
+				Assert.That(outside, Is.EqualTo(1.0).Within(0.005), $"{speed} m/s: past the fade both frames are the patches");
+				Assert.That(Math.Abs(inside - outside), Is.LessThan(0.03), $"{speed} m/s: no brightness step across the fade");
+			}
 		}
 
 		/// <summary>Mean luminance of the middle fifth of columns in rows [from, to) of one frame over another's.</summary>
@@ -218,14 +235,24 @@ namespace FerrySim.World.Sea.Tests
 			if (prefab != null)
 			{
 				ferry = UnityEngine.Object.Instantiate(prefab, _waterRoot.transform);
-				ferry.transform.position = At(-2250, -650, 0);
-				ferry.transform.rotation = Quaternion.LookRotation(At(-2350, -700, 0) - At(-2250, -650, 0), Vector3.up);
 				foreach (var child in ferry.GetComponentsInChildren<Transform>(true)) child.gameObject.layer = 0;
 			}
 
 			try
 			{
 				yield return Look(-2250 + 48, -650 + 22, 13, -2300, -680);
+				if (ferry != null)
+				{
+					// Placed after the camera settles: a plain transform does not follow a floating-origin shift. Keel about
+					// 2 m below the still water.
+					var water = At(-2250, -650, 0);
+					ferry.transform.position = water;
+					ferry.transform.rotation = Quaternion.LookRotation(At(-2350, -700, 0) - water, Vector3.up);
+					var keel = float.MaxValue;
+					foreach (var r in ferry.GetComponentsInChildren<Renderer>()) keel = Mathf.Min(keel, r.bounds.min.y);
+					if (keel < float.MaxValue) ferry.transform.position += Vector3.up * (water.y - 2f - keel);
+				}
+
 				yield return Sea(breeze);
 				var chase = Capture();
 				Save(chase, "sea-wind-chase-12ms.png");

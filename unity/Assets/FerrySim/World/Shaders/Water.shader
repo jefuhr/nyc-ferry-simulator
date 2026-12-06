@@ -42,9 +42,9 @@ Shader "FerrySim/Water"
 		_FoamCrestStart ("Whitecaps Need Crest Steepness Of At Least (sum of A k)", Float) = 0.06
 		_FoamCrestEnd ("Whitecaps Fully Allowed From Crest Steepness", Float) = 0.12
 		_FoamBreakup ("Whitecap Breakup", Range(0, 1)) = 1
-		_WindRoughness ("Wind Roughness", Range(0, 1)) = 1
+		_WindRoughness ("Wind Roughness (and Unresolved Whitecaps)", Range(0, 1)) = 1
 		_RoughSkyLift ("Rough Water Reflects Sky Higher By (slope deviations)", Float) = 1
-		[HideInInspector] _FoamDiagnostic ("Diagnostic: Water Green, Visible Crest Foam Red", Float) = 0
+		[HideInInspector] _FoamDiagnostic ("Diagnostic: 1 Water Green and Visible Crest Foam Red, 2 No Foam", Float) = 0
 		_ShoreFoamThickness ("Shore Foam Water Thickness (m)", Float) = 0.8
 		_ShoreFoamAmplitude ("Shore Foam Full At Wave Amplitude (m)", Float) = 0.6
 		[HideInInspector] _WaterOriginHi ("World Origin East/North (64 m multiple)", Vector) = (0, 0, 0, 0)
@@ -341,6 +341,10 @@ Shader "FerrySim/Water"
 				half3 color = lerp(lit, sky, fresnel) + glint;
 				half alpha = saturate(lerp(bodyAlpha, 1.0h, fresnel) + dot(glint, half3(0.3333h, 0.3333h, 0.3333h)));
 
+				// Whitecap cover (Monahan and O'Muircheartaigh) where whitecaps are not drawn, as their mean; zero in calm air. Part
+				// of the wind's statistical shading, so the roughness knob covers it too.
+				float unresolvedFoam = _FerrySimSeaFoam.y > 0.0 && _FoamDiagnostic < 1.5 ? _FerrySimSeaDetailStreak.z * _WindRoughness : 0.0;
+
 				// Foam: steep crests, the shoreline (thin water) when there are waves, and wakes. All zero with no sea.
 				if (_WaterFlags.z > 0.5)
 				{
@@ -369,11 +373,16 @@ Shader "FerrySim/Water"
 						crestFoam = max(now, max(first, second)) * SeaSmoothStep(_FoamCrestStart * scale, _FoamCrestEnd * scale, steepest);
 					}
 
+					// Where most of the crest field is not drawn (short waves filtered with distance, the edge fade), drawn
+					// whitecaps are too few: their mean cover, which the far patches draw, fills in for the share not drawn.
+					float drawnFoam = saturate((drawnShare - 0.5) / 0.4) * input.fade;
+					crestFoam = saturate(crestFoam * input.fade + unresolvedFoam * (1.0 - drawnFoam));
+
 					float shoreFoam = (1.0 - saturate(thickness / max(_ShoreFoamThickness, 1e-3))) * saturate(energy / max(_ShoreFoamAmplitude, 1e-3));
 					float foam = saturate(shoreFoam + SeaWake(rel).y * input.fade);
 					half pattern = 0.5h * (rippleA.x + rippleB.y);
 					foam *= saturate(0.65 + 2.5 * pattern);
-					foam = max(foam, crestFoam);
+					foam = _FoamDiagnostic > 1.5 ? 0.0 : max(foam, crestFoam);
 					if (_FoamDiagnostic > 0.5)
 					{
 						return half4(crestFoam > 0.5 ? 1.0h : 0.0h, 1.0h, 0.0h, 1.0h);
@@ -383,6 +392,14 @@ Shader "FerrySim/Water"
 					color = lerp(color, foamLit, (half)foam);
 					alpha = lerp(alpha, 1.0h, (half)foam);
 				}
+				else if (unresolvedFoam > 0.0)
+				{
+					// Far patches: whitecaps too small and far to draw, as their mean cover.
+					half3 foamLit = _FoamColor.rgb * (SampleSH(up) + mainLight.color * saturate(dot(up, mainLight.direction)));
+					color = lerp(color, foamLit, (half)unresolvedFoam);
+					alpha = lerp(alpha, 1.0h, (half)unresolvedFoam);
+				}
+
 				color = MixFog(color, input.fogFactor);
 				return half4(color, alpha);
 			}

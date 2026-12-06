@@ -55,7 +55,7 @@ namespace FerrySim.World.Sea
 		/// <summary>Roughness layers 0 and 1 texture offsets (<see cref="SeaDetailFrame.OffsetsA"/>).</summary>
 		public Vector4 Detail;
 
-		/// <summary>Streak layer texture offset (<see cref="SeaDetailFrame.OffsetsB"/>).</summary>
+		/// <summary>Streak layer texture offset (<see cref="SeaDetailFrame.OffsetsB"/>) and, in z, the whitecap cover drawn as a mean where whitecaps are not drawn.</summary>
 		public Vector4 DetailStreak;
 
 		/// <summary>Per packed component: (cos, sin) of its phase turn over the first and second foam delays.</summary>
@@ -87,7 +87,8 @@ namespace FerrySim.World.Sea
 			Foam = new Vector4((float)Math.Min(_foam.Level, SeaWind.NoFoam), (float)deviation, (float)(SeaWind.Sharpening(deviation) * deviation),
 				(float)Math.Min(_foam.CleanLevel, SeaWind.NoFoam));
 			Detail = frame.OffsetsA;
-			DetailStreak = frame.OffsetsB;
+			var streak = frame.OffsetsB;
+			DetailStreak = new Vector4(streak.x, streak.y, (float)_foam.TargetCoverage, 0f);
 			var count = table.Count;
 			for (var i = 0; i < Delay.Length; i++)
 			{
@@ -213,6 +214,7 @@ namespace FerrySim.World.Sea
 			Clip = Vector4.zero;
 			Wind = Vector4.zero;
 			Foam = new Vector4((float)SeaWind.NoFoam, 0f, 0f, (float)SeaWind.NoFoam);
+			DetailStreak = Vector4.zero;
 		}
 
 		/// <summary>Writes every value to the shader globals.</summary>
@@ -244,6 +246,7 @@ namespace FerrySim.World.Sea
 			Shader.SetGlobalVector(ClipId, Vector4.zero);
 			Shader.SetGlobalVector(WindId, Vector4.zero);
 			Shader.SetGlobalVector(FoamId, new Vector4((float)SeaWind.NoFoam, 0f, 0f, (float)SeaWind.NoFoam));
+			Shader.SetGlobalVector(DetailStreakId, Vector4.zero);
 		}
 	}
 }
