@@ -33,6 +33,7 @@ namespace FerrySim.Harbor
 		[SerializeField] private TextAsset landingSurfaces;
 		[SerializeField] private TextAsset landingAudit;
 		[SerializeField] private Material waterMaterial;
+		[SerializeField] private Shader wakeShader;
 		[SerializeField] private WheelhouseUI wheelhouseUI;
 		private HarborIntegrationServices _services;
 
@@ -96,7 +97,7 @@ namespace FerrySim.Harbor
 				depths: new SharedDepthEnvironments(packs), runtimeStops: pack.Stops);
 			var harborFolder = Path.GetDirectoryName(runtimeFolder) ?? runtimeFolder;
 			var indexFile = Path.Combine(harborFolder, "index.json");
-			_services = new HarborIntegrationServices(context, pack, landings, catalog, launcher, new HarborWaterForwarder(new HarborDatum(pack.Geoid)), waterMaterial, indexFile);
+			_services = new HarborIntegrationServices(context, pack, landings, catalog, launcher, new HarborWaterForwarder(new HarborDatum(pack.Geoid)), waterMaterial, indexFile, wakeShader);
 			// The chart pack loads once per process on a worker thread from here on, so no Start waits on it; the displays
 			// connect themselves when it is ready and show CHART LOADING until then (HarborDisplays).
 			var chart = HarborChartLoad.Start(Path.Combine(harborFolder, ChartFolderName), pack);
@@ -147,6 +148,7 @@ namespace FerrySim.Harbor
 		private readonly HarborSceneContext _context;
 		private readonly VesselSimulationRunner _runner;
 		private readonly Material _waterMaterial;
+		private readonly Shader _wakeShader;
 		private readonly string _indexFile;
 		private readonly List<HarborWaterPatch> _patches = new List<HarborWaterPatch>();
 		private ScenarioPicker _picker;
@@ -155,7 +157,7 @@ namespace FerrySim.Harbor
 		private bool _disposed;
 
 		public HarborIntegrationServices(HarborSceneContext context, HarborRuntimePack pack, LandingGeometry landings, HarborScenarioCatalog catalog,
-			HarborLauncher launcher, HarborWaterForwarder water, Material waterMaterial, string indexFile)
+			HarborLauncher launcher, HarborWaterForwarder water, Material waterMaterial, string indexFile, Shader wakeShader = null)
 		{
 			_context = context ?? throw new ArgumentNullException(nameof(context));
 			_runner = context.Runner;
@@ -165,6 +167,7 @@ namespace FerrySim.Harbor
 			HarborLauncher = launcher ?? throw new ArgumentNullException(nameof(launcher));
 			Water = water ?? throw new ArgumentNullException(nameof(water));
 			_waterMaterial = waterMaterial;
+			_wakeShader = wakeShader;
 			_indexFile = indexFile;
 			// Before the navigation and traffic builders run: their run callbacks must see the new water first.
 			_runner.RunStarted += OnRunStarted;
@@ -204,6 +207,9 @@ namespace FerrySim.Harbor
 		/// <summary>The visual water of the current run, one patch per depth grid.</summary>
 		public IReadOnlyList<HarborWaterPatch> Patches => _patches;
 
+		/// <summary>The current run's rendered sea and wakes, null when no sea pack is present.</summary>
+		public HarborSeaView SeaView { get; private set; }
+
 		/// <summary>The wheelhouse chartplotter and radar with their shared chart load, created by the factory.</summary>
 		public HarborDisplays Displays { get; internal set; }
 
@@ -220,12 +226,30 @@ namespace FerrySim.Harbor
 			_activeStopId = HarborCatalog.StartStopId(_runner.Scenario);
 			HarborCatalog.ReleaseDepthPreview();
 			SyncSelection();
+			ClearSea();
 			var service = new HarborWaterService(new HarborDatum((_runner.HarborRuntime ?? Pack).Geoid), _runner.RunEnvironment);
 			Water.Bind(service);
 			RebuildPatches(service);
+			var environment = _runner.RunEnvironment;
+			if (Traffic != null) Traffic.Sea = environment.ObserverSea;
+			if (environment.ObserverWindSea != null)
+			{
+				var host = new GameObject("Harbor sea");
+				host.transform.SetParent(_context.WaterRoot, false);
+				SeaView = host.AddComponent<HarborSeaView>();
+				SeaView.Configure(_context, service, _patches, _waterMaterial, _wakeShader, (_runner.HarborRuntime ?? Pack).Geoid);
+			}
 			// A hidden radar does not Update. Rebind its run now so it cannot retain retired traffic packs.
 			Displays?.RebindRadars();
 			RunsBound++;
+		}
+
+		private void ClearSea()
+		{
+			if (Traffic != null) Traffic.Sea = null;
+			if (SeaView != null) SeaView.Retire();
+			SeaView = null;
+			HarborSeaView.ClearGlobals();
 		}
 
 		private void RebuildPatches(HarborWaterService service)
@@ -295,6 +319,7 @@ namespace FerrySim.Harbor
 			host.transform.SetParent(context.TrafficRoot, false);
 			Traffic = host.AddComponent<TrafficView>();
 			Traffic.ConnectHarbor(_runner, context.Georeference, Water, area, context.CameraRig.GetComponent<Camera>(), context.Sun);
+			Traffic.Sea = _runner.RunEnvironment?.ObserverSea;
 		}
 
 		/// <summary>Binds the picker's landing selection to the navigation labels once the wheelhouse view exists.</summary>
@@ -365,6 +390,7 @@ namespace FerrySim.Harbor
 
 			DetachPicker();
 
+			ClearSea();
 			ClearPatches();
 			if (Displays != null)
 			{

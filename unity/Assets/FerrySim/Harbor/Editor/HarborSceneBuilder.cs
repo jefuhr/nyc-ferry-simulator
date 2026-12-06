@@ -27,6 +27,7 @@ namespace FerrySim.Harbor.EditorTools
 		public const string SurfacePath = Root + "/Data/landing-contact-surfaces.json";
 		public const string AuditPath = Root + "/Data/landing-audit.json";
 		public const string WaterMaterialPath = "Assets/FerrySim/World/Materials/Water.mat";
+		public const string WakeShaderPath = "Assets/FerrySim/World/Sea/WakeRibbon.shader";
 		public const string TerrainMaterialPath = "Assets/FerrySim/World/HarborTiles/HarborTerrain.mat";
 		public const string SkylineMaterialPath = "Assets/FerrySim/World/Skyline/HarborSkyline.mat";
 
@@ -140,6 +141,7 @@ namespace FerrySim.Harbor.EditorTools
 			Set(factory, "landingSurfaces", Load<TextAsset>(SurfacePath));
 			Set(factory, "landingAudit", Load<TextAsset>(AuditPath));
 			Set(factory, "waterMaterial", Load<Material>(WaterMaterialPath));
+			Set(factory, "wakeShader", Load<Shader>(WakeShaderPath));
 			Set(factory, "wheelhouseUI", ui);
 			Set(bootstrap, "serviceFactory", factory);
 			AssetDatabase.SaveAssets();

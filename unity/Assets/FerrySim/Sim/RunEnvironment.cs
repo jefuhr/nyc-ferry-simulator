@@ -4,6 +4,7 @@ using FerrySim.Core.Contracts;
 using FerrySim.Core.Env;
 using FerrySim.Core.Sea;
 using FerrySim.Core.Serialization;
+using FerrySim.Core.Traffic;
 
 namespace FerrySim.Sim
 {
@@ -35,13 +36,15 @@ namespace FerrySim.Sim
 		/// <summary>The header's <c>environment</c> value for a pack run.</summary>
 		public const string PackText = "pack";
 
+		/// <summary>Composite wind, swell and traffic-wake recording identity.</summary>
+		public const string WakeModelVersion = "wind-swell-wake/1";
+
 		private readonly DataEnvironment _observer;
 		private readonly EnvironmentReadout _uniformReadout;
 		private DataEnvironment _run;
 		private IEnvironment _simulation;
 		private readonly SeaField _seaField;
-		// Reserved for the traffic-wake integration: construct separately for physics and
-		// observers before committing the run, rather than mutating a live sea.
+		// Separate wake fields have independent mutable knot caches.
 		private readonly ISeaSurface _extraPhysicsSea;
 		private readonly ISeaSurface _extraObserverSea;
 
@@ -64,6 +67,7 @@ namespace FerrySim.Sim
 			_observer = new DataEnvironment(pack, ScenarioStartUtc);
 			_seaField = seaField;
 			SeaDigest = seaDigest;
+			SeaModel = seaField == null ? null : extraPhysicsSea == null ? WindSea.ModelVersion : WakeModelVersion;
 			_extraPhysicsSea = extraPhysicsSea;
 			_extraObserverSea = extraObserverSea;
 			if (seaField != null)
@@ -104,11 +108,16 @@ namespace FerrySim.Sim
 		/// <summary>Verified sea pack digest, or null for the unchanged calm path.</summary>
 		public string SeaDigest { get; }
 
+		public string SeaModel { get; }
+
 		/// <summary>The observer's complete sea, or null for calm (never samples the physics environment).</summary>
 		public ISeaSurface ObserverSea { get; }
 
 		/// <summary>The observer's wind/swell coefficients for rendering, or null for calm.</summary>
 		public WindSea ObserverWindSea { get; }
+
+		/// <summary>The renderer's traffic wake field, sharing the observer's replay and exclusion.</summary>
+		public TrafficWakeField ObserverWakeField => _extraObserverSea as TrafficWakeField;
 
 		/// <summary>The same water and air for looking: the uniform environment, or a pack environment no simulation samples.</summary>
 		public IEnvironment Observer => Kind == EnvironmentKind.Pack ? (IEnvironment)_observer : UniformEnvironment;
@@ -161,6 +170,11 @@ namespace FerrySim.Sim
 				throw new ArgumentException("Sea packs are only supported for harbor runs.");
 			if ((extraPhysicsSea == null) != (extraObserverSea == null) || (seaField == null && extraPhysicsSea != null))
 				throw new ArgumentException("Additional sea parts require a sea pack and both physics and observer instances.");
+			if (extraPhysicsSea != null && (!(extraPhysicsSea is TrafficWakeField physicsWake) ||
+				!(extraObserverSea is TrafficWakeField observerWake) || ReferenceEquals(physicsWake, observerWake) ||
+				!ReferenceEquals(physicsWake.Replay, observerWake.Replay) || physicsWake.EpochOffset != observerWake.EpochOffset ||
+				physicsWake.RemovedVessel != observerWake.RemovedVessel))
+				throw new ArgumentException("Wake recording identity requires separate traffic wake fields from the same replay, epoch and exclusion.");
 			return new RunEnvironment(pack, scenarioStartUtc, packFolder, seaField, seaDigest, extraPhysicsSea, extraObserverSea);
 		}
 
@@ -169,9 +183,9 @@ namespace FerrySim.Sim
 		/// is replayed against <paramref name="pack"/>, or the pack its header names from <paramref name="packs"/>. Throws
 		/// <see cref="InvalidOperationException"/>, naming both digests, when the pack's day digest is not the recorded one.
 		/// </summary>
-		public static RunEnvironment ForRecording(RecordedRun run, EnvironmentPack pack = null, EnvironmentPacks packs = null)
+		public static RunEnvironment ForRecording(RecordedRun run, EnvironmentPack pack = null, EnvironmentPacks packs = null, TrafficRun traffic = null)
 		{
-			if (!TryForRecording(run, pack, packs, out var environment, out var recorded, out var replayed))
+			if (!TryForRecording(run, pack, packs, out var environment, out var recorded, out var replayed, traffic))
 			{
 				throw new InvalidOperationException($"{System.IO.Path.GetFileName(run.TelemetryPath)} was recorded against {recorded}, but the replay has {replayed}; replay it against the same environment.");
 			}
@@ -180,7 +194,7 @@ namespace FerrySim.Sim
 		}
 
 		/// <summary>As <see cref="ForRecording"/>, but false, with what was recorded and what the replay has, instead of throwing.</summary>
-		public static bool TryForRecording(RecordedRun run, EnvironmentPack pack, EnvironmentPacks packs, out RunEnvironment environment, out string recorded, out string replayed)
+		public static bool TryForRecording(RecordedRun run, EnvironmentPack pack, EnvironmentPacks packs, out RunEnvironment environment, out string recorded, out string replayed, TrafficRun traffic = null)
 		{
 			if (run == null)
 			{
@@ -230,15 +244,24 @@ namespace FerrySim.Sim
 				return true;
 			}
 			recorded += $", sea model {run.SeaModel} (digest {run.SeaDigest})";
-			if (run.SeaModel != WindSea.ModelVersion)
+			var wakes = run.SeaModel == WakeModelVersion;
+			if (!wakes && run.SeaModel != WindSea.ModelVersion)
 			{
-				replayed += $", unsupported sea model (supported {WindSea.ModelVersion})";
+				replayed += $", unsupported sea model (supported {WindSea.ModelVersion} and {WakeModelVersion})";
+				return false;
+			}
+			if (wakes && (!run.HasTraffic || traffic == null || traffic.Pack.Digest != run.TrafficDigest ||
+				traffic.ScenarioStartUtc != run.ScenarioStartUtc || traffic.RemovedMmsi != run.TrafficRemovedMmsi ||
+				traffic.LeaveOut != run.TrafficLeaveOut))
+			{
+				replayed += ", wake sea requires the exact recorded traffic run";
 				return false;
 			}
 			try
 			{
 				var field = (packs ?? EnvironmentPacks.Default).LoadRecordedSea(pack, folder, run.SeaDigest);
-				environment = new RunEnvironment(pack, run.ScenarioStartUtc, folder, field, run.SeaDigest);
+				environment = new RunEnvironment(pack, run.ScenarioStartUtc, folder, field, run.SeaDigest,
+					wakes ? TrafficWakeField.ForRun(traffic) : null, wakes ? TrafficWakeField.ForRun(traffic) : null);
 			}
 			catch (Exception error) when (error is System.IO.IOException || error is UnauthorizedAccessException ||
 				error is ArgumentException || error is SeaPackException || error is HarborRuntimePackException)
@@ -320,7 +343,7 @@ namespace FerrySim.Sim
 			header.Add(new KeyValuePair<string, string>(WindStationKey, Pack.WindStations.Count > 0 ? Pack.WindStations[0].Id : "none (still air)"));
 			if (SeaDigest != null)
 			{
-				header.Add(new KeyValuePair<string, string>(RunRecorder.SeaModelKey, WindSea.ModelVersion));
+				header.Add(new KeyValuePair<string, string>(RunRecorder.SeaModelKey, SeaModel));
 				header.Add(new KeyValuePair<string, string>(RunRecorder.SeaDigestKey, SeaDigest));
 			}
 			return header;

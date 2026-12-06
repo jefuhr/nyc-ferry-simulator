@@ -368,6 +368,138 @@ namespace FerrySim.Sim.Tests
 			Assert.That(_runner.AdvanceFrame(.02).Steps, Is.EqualTo(2));
 		}
 
+		[Test]
+		public void TrafficWakes_RecordCompositeAndReplayLegacyWindOnlyAndCalm()
+		{
+			WriteMovingTraffic(2);
+			_runner.RecordRuns = true;
+			_runner.RecordingDirectory = Path.Combine(_root, "wake-recordings");
+			RecordedRun Record()
+			{
+				_runner.InitializeHarbor(_settings, _runtime, (json, file) => EmptyWorldGeometry.Instance, Controls);
+				for (var i = 0; i < 100; i++) Assert.That(_runner.AdvanceFrame(.1).Steps, Is.EqualTo(10));
+				_runner.EndRun();
+				Assert.That(_runner.RecordingError, Is.Null);
+				return RecordedRun.Load(_runner.LastRecordingPath);
+			}
+			var calm = Record();
+			Assert.That(calm.SeaModel, Is.Null);
+			Assert.That(_runner.RunEnvironment.ObserverWakeField, Is.Null, "without a sea pack, even traffic wakes are calm");
+			var digest = WriteSea();
+			var waves = Record();
+			Assert.That(waves.SeaModel, Is.EqualTo(RunEnvironment.WakeModelVersion));
+			Assert.That(waves.SeaDigest, Is.EqualTo(digest));
+			Assert.That(waves.TrafficRemovedMmsi, Is.EqualTo(366100000));
+			var field = _runner.RunEnvironment.ObserverWakeField;
+			Assert.That(field, Is.Not.Null);
+			Assert.That(field.MakesWake(_runner.Traffic.RemovedVessel), Is.False);
+			Assert.That(field.MakesWake(1), Is.True);
+
+			// The original wind-only model also allowed traffic. Write that model using
+			// the old composition (no extra surfaces), and include the same traffic log.
+			var pack = _runner.EnvironmentPacks.Load(_settings.environment.pack);
+			var runtime = HarborRuntimePackJson.Load(_runtime);
+			var seaPack = SeaPackJson.Load(Path.Combine(_root, "harbor/sea"));
+			var environment = RunEnvironment.ForPack(pack, _settings.StartUtc, null, seaPack.CreateField(runtime), digest);
+			var vessel = _runner.Parameters;
+			var initial = _settings.InitialState(environment.Observer);
+			var factory = new VesselDynamicsFactory();
+			var simulation = factory.Create(vessel, environment.StartRun(), initial);
+			var traffic = _settings.CreateTraffic(_runner.TrafficPacks);
+			var monitor = traffic.StartRun(HullOutline.FromContact(vessel), TrafficAlarmLimits.Default);
+			var header = RunRecorder.BuildHeader(_settings, vessel, simulation, factory.GetType().FullName, initial, environment, 10);
+			header.AddRange(RunRecorder.TrafficHeader(traffic));
+			var driver = new FixedStepDriver(simulation, Controls);
+			string path;
+			using (var recorder = RunRecorder.Create(_runner.RecordingDirectory, "legacy-wind", 10, header, traffic, monitor, controlSource: Controls))
+			{
+				driver.AddObserver(recorder);
+				driver.AddObserver(new TrafficStepObserver(monitor) { Recorder = recorder });
+				for (var step = 0; step < waves.StepCount; step++) driver.StepOnce();
+				recorder.Finish(driver.StepCount, driver.CurrentState, simulation.Telemetry);
+				path = recorder.TelemetryPath;
+			}
+			var oldWind = RecordedRun.Load(path);
+			Assert.That(oldWind.SeaModel, Is.EqualTo(WindSea.ModelVersion));
+			Assert.That(oldWind.HasTraffic, Is.True);
+			Assert.That(waves.StateDigest, Is.Not.EqualTo(oldWind.StateDigest), "traffic wakes must excite the vessel, not merely label a recording");
+			foreach (var run in new[] { calm, oldWind, waves })
+			{
+				var result = ReplayPlayer.Verify(run, vessel, factory, packs: _runner.EnvironmentPacks, trafficPacks: _runner.TrafficPacks);
+				Assert.That(result.Matches, Is.True, result.ToString());
+				_runner.InitializeReplay(run);
+				Assert.That(_runner.RunEnvironment.ObserverWakeField != null, Is.EqualTo(run == waves));
+				for (var frame = 0; frame < 1000 && !_runner.ReplayCompleted; frame++) _runner.AdvanceFrame(.1);
+				Assert.That(_runner.ReplayCompleted, Is.True);
+				Assert.That(_runner.ReplayResult.Matches, Is.True, _runner.ReplayResult.ToString());
+			}
+		}
+
+		[Test]
+		public void Busy485Traffic_PhysicsStepCostWithWindAndWakesVersusCalm()
+		{
+			WriteMovingTraffic(485);
+			var pack = _runner.EnvironmentPacks.Load(_settings.environment.pack);
+			var traffic = _settings.CreateTraffic(_runner.TrafficPacks);
+			var p = TestSupport.LoadTClass();
+			var calm = RunEnvironment.ForPack(pack, _settings.StartUtc);
+			var field = new SeaField(40000, 1, 25);
+			var physicsWake = TrafficWakeField.ForRun(traffic);
+			Assert.Throws<ArgumentException>(() => RunEnvironment.ForPack(pack, _settings.StartUtc, null, field, new string('a', 64),
+				physicsWake, physicsWake), "the observer and physics must not share mutable knot caches");
+			var waves = RunEnvironment.ForPack(pack, _settings.StartUtc, null, field, new string('a', 64),
+				physicsWake, TrafficWakeField.ForRun(traffic));
+			var start = _settings.InitialState(calm.Observer);
+			var factory = new VesselDynamicsFactory();
+			var a = factory.Create(p, calm.StartRun(), start);
+			var b = factory.Create(p, waves.StartRun(), start);
+			var control = new ControlInputs(.05, .05, .1);
+			for (var i = 0; i < 500; i++) { a.Step(control); b.Step(control); }
+			var watch = System.Diagnostics.Stopwatch.StartNew();
+			for (var i = 0; i < 6000; i++) a.Step(control);
+			var calmUs = watch.Elapsed.TotalMilliseconds * 1000 / 6000;
+			watch.Restart();
+			for (var i = 0; i < 6000; i++) b.Step(control);
+			var waveUs = watch.Elapsed.TotalMilliseconds * 1000 / 6000;
+			Bits(a.State.North, b.State.North); Bits(a.State.East, b.State.East);
+			Bits(a.State.Surge, b.State.Surge); Bits(a.State.Sway, b.State.Sway);
+			Bits(a.State.YawRate, b.State.YawRate); Bits(a.State.Heading, b.State.Heading);
+			Assert.That(a.State.Down, Is.Not.EqualTo(b.State.Down));
+			TestContext.WriteLine($"485 moving vessels: direct core Step calm {calmUs:F2} us; wind+traffic wakes {waveUs:F2} us; 6000 steps each");
+		}
+
+		private void WriteMovingTraffic(int count)
+		{
+			var epoch = _settings.StartUtc;
+			var vessels = new System.Collections.Generic.List<TrafficVessel>();
+			var index = new System.Collections.Generic.List<int>();
+			var segment = new System.Collections.Generic.List<int>();
+			var times = new System.Collections.Generic.List<double>();
+			var north = new System.Collections.Generic.List<double>();
+			var east = new System.Collections.Generic.List<double>();
+			var speed = new System.Collections.Generic.List<float>();
+			var course = new System.Collections.Generic.List<float>();
+			for (var v = 0; v < count; v++)
+			{
+				var n = v < 20 ? 170 + 12 * v : -7000 + v % 25 * 1300;
+				var e = v < 20 ? 100 + 3 * v : -9000 + v / 25 * 1400;
+				for (var k = 0; k < 21; k++)
+				{
+					var t = -600 + 60 * k;
+					index.Add(v); segment.Add(0); times.Add(t); north.Add(n + 6 * t); east.Add(e);
+					speed.Add(6); course.Add(0);
+				}
+				vessels.Add(new TrafficVessel(v, 366100000 + v, "SYNTHETIC", 31, TrafficClass.TugTow,
+					40, 10, 2, -600, 600, 21, 1, true, false));
+			}
+			var pack = new TrafficPack(SyntheticPacks.SummerDate, epoch, -3600, 90000, vessels,
+				new TrafficReports(index.ToArray(), segment.ToArray(), times.ToArray(), north.ToArray(), east.ToArray(),
+					speed.ToArray(), course.ToArray(), course.ToArray()), string.Empty);
+			TrafficPackWriter.Write(pack, Path.Combine(_root, "harbor/traffic", pack.Date));
+			_runner.TrafficPacks = new TrafficPacks(_root);
+			_settings.traffic = new ScenarioTraffic { day = pack.Date, leaveOut = ScenarioTraffic.ByMmsi, leaveOutMmsi = 366100000 };
+		}
+
 		private static void Bits(double a, double b) =>
 			Assert.That(BitConverter.DoubleToInt64Bits(b), Is.EqualTo(BitConverter.DoubleToInt64Bits(a)));
 
