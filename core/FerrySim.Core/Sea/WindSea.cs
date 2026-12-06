@@ -12,30 +12,36 @@ namespace FerrySim.Core.Sea
 	public sealed class WindSea : ISeaSurface
 	{
 		/// <summary>Recording identity for the wind sea, swell and their tuning constants.</summary>
-		public const string ModelVersion = "wind-swell/1";
+		public const string ModelVersion = "wind-swell/2";
 
 		// All empirical sea-state tuning lives here. Estimates pending harbour wave measurements.
 		private const double EpochSeconds = 600; // s, estimated wind-sea update interval
 		private const int WindKnots = 6; // count, estimated quadrature resolution
 		private const double WindKnotSeconds = 300; // s, estimated spacing over previous 1800 s
-		private const int BandCount = 6; // count, estimated spectral resolution per band
-		private const double ShortMin = 3; // m, estimated shortest chop wavelength
-		private const double ShortMax = 10; // m, estimated longest chop wavelength
-		private const double LongMin = 15; // m, estimated shortest long-band wavelength
-		private const double LongMax = 55; // m, estimated longest long-band wavelength
-		private const double ShortSpread = 0.55; // rad, estimated short-band directional half-spread
-		private const double LongSpread = 0.35; // rad, estimated long-band directional half-spread
-		private const double ShortFetchLimit = 3000; // m, estimated fetch that grows only chop
+		private const int EpochComponents = 12; // count, fixed shader slot layout
+		private const double MinWavelength = 3; // m, estimated near-mesh resolution floor
+		private const double ReferenceFetch = 10000; // m, estimated common harbor fetch for shared wavelength grid
+		private const double MinPeakRatio = 0.16; // dimensionless, estimated short tail extent relative to reference peak
+		private const double MaxPeakRatio = 2; // dimensionless, estimated upper extent covering the 40 km fetch cap
+		private const double ShortSpread = 0.55; // rad, estimated short-tail directional half-spread
+		private const double LongSpread = 0.35; // rad, estimated long-wave directional half-spread
+		private const double SpectrumDecay = 1.25; // dimensionless, Pierson-Moskowitz long-wave exponential decay
+		private const double PeakEnhancement = 2.3; // dimensionless, estimated JONSWAP-like peak boost above the base spectrum
+		private const double PeakWidth = 0.35; // dimensionless, estimated triangular peak half-width in wavelength ratio
+		private const double BreakingSteepness = 1.0 / 7; // dimensionless, approximate deep-water individual wave height/length limit
 		private const double SmbHeight = 0.283; // dimensionless, estimated SMB fetch-height coefficient
 		private const double SmbFetch = 0.0125; // dimensionless, estimated SMB fetch-growth coefficient
 		private const double SmbPower = 0.42; // dimensionless, estimated SMB fetch-growth exponent
+		private const double SmbPeriod = 7.54; // dimensionless, SMB/CERC fetch-limited peak-period coefficient
+		private const double SmbPeriodFetch = 0.077; // dimensionless, SMB/CERC fetch-period growth coefficient
+		private const double SmbPeriodPower = 0.25; // dimensionless, SMB/CERC fetch-period growth exponent
 		private const double DepthHeightRatio = 0.5; // dimensionless, estimated depth limit for Hs
 		private const double SwellHeight = 0.45; // m Hs, estimated fully open ocean swell
 		private const double SwellPeriod = 8; // s, estimated swell period
 		private const int SwellFromSector = 6; // sector index, estimated source from south-east (135 degrees)
 		private const double SwellPhase = 0.7; // rad, estimated fixed swell phase
 
-		public const int ComponentCount = 4 * BandCount + 1;
+		public const int ComponentCount = 2 * EpochComponents + 1;
 		private readonly IEnvironment _environment;
 		private readonly SeaField _field;
 		private readonly UniformEnvironment _uniform;
@@ -83,8 +89,8 @@ namespace FerrySim.Core.Sea
 		}
 
 		/// <summary>
-		/// Writes the instantaneous local cosines into caller-owned storage: short then long band
-		/// for epoch e, short then long for e+1, then swell. Amplitudes already include the epoch
+		/// Writes the instantaneous local cosines into caller-owned storage: 12 components in
+		/// increasing wavelength for epoch e, 12 for e+1, then swell. Amplitudes already include the epoch
 		/// blend and bilinear node exposure; outside coverage all coefficients are zero.
 		/// A renderer can evaluate these at the sample point exactly; to reproduce the spatially
 		/// varying field, sample coefficients at each point, not just at the camera.
@@ -105,11 +111,15 @@ namespace FerrySim.Core.Sea
 			var elapsed = packTime - epochTime;
 			var fraction = elapsed / EpochSeconds;
 			var blend = fraction * fraction * (3 - 2 * fraction);
-			var a = MeanWind(north, east, epochTime);
-			var b = MeanWind(north, east, epochTime + EpochSeconds);
+			// Normalize the smooth crossfade in variance, so equal-height epochs do not
+			// lose half their component variance at the midpoint.
+			var oldWeight = 1 - blend;
+			var norm = Math.Sqrt(oldWeight * oldWeight + blend * blend);
+			var a = MeanWind(epochTime);
+			var b = MeanWind(epochTime + EpochSeconds);
 			var swell = SwellAt(cell);
-			WriteEpoch(a, cell, unchecked((long)epoch), elapsed, 1 - blend, destination.Slice(0, 2 * BandCount));
-			WriteEpoch(b, cell, unchecked((long)(epoch + 1)), elapsed - EpochSeconds, blend, destination.Slice(2 * BandCount, 2 * BandCount));
+			WriteEpoch(a, cell, unchecked((long)epoch), elapsed, oldWeight / norm, destination.Slice(0, EpochComponents));
+			WriteEpoch(b, cell, unchecked((long)(epoch + 1)), elapsed - EpochSeconds, blend / norm, destination.Slice(EpochComponents, EpochComponents));
 
 			var omega = 2 * Math.PI / SwellPeriod;
 			var k = omega * omega / PhysicalConstants.Gravity;
@@ -118,14 +128,17 @@ namespace FerrySim.Core.Sea
 				k * Math.Sin(toward), SwellPhase - omega * (packTime % SwellPeriod));
 		}
 
-		private HorizontalVector MeanWind(double north, double east, double epochTime)
+		private HorizontalVector MeanWind(double epochTime)
 		{
 			if (_uniform != null) return _uniform.Wind;
 			var wind = HorizontalVector.Zero;
 			for (var i = 0; i < WindKnots; i++)
 			{
 				var knot = epochTime - (i + 0.5) * WindKnotSeconds - _epochOffset;
-				wind += _environment.SampleWind(north, east, knot);
+				// Harbor data wind is spatially uniform. For a spatially varying
+				// provider use the fixed world origin as the epoch reference; shader
+				// nodes must share vectors, frequencies, phases and sector.
+				wind += _environment.SampleWind(0, 0, knot);
 			}
 			return wind * (1.0 / WindKnots);
 		}
@@ -143,26 +156,88 @@ namespace FerrySim.Core.Sea
 			// Nearest upwind sector (meteorological FROM direction).
 			var sectorWidth = 2 * Math.PI / SeaField.SectorCount;
 			var sector = ((int)Math.Floor((direction + Math.PI) / sectorWidth + 0.5)) % SeaField.SectorCount;
-			BandHeights(cell.A, sector, speed, out var shortA, out var longA);
-			BandHeights(cell.B, sector, speed, out var shortB, out var longB);
-			BandHeights(cell.C, sector, speed, out var shortC, out var longC);
-			BandHeights(cell.D, sector, speed, out var shortD, out var longD);
-			var shortHeight = cell.Blend(shortA, shortB, shortC, shortD);
-			var longHeight = cell.Blend(longA, longB, longC, longD);
-			WriteBand(destination.Slice(0, BandCount), epoch, 0, elapsed, direction, ShortSpread, ShortMin, ShortMax, shortHeight * weight);
-			WriteBand(destination.Slice(BandCount, BandCount), epoch, BandCount, elapsed, direction, LongSpread, LongMin, LongMax, longHeight * weight);
+			// A shared logarithmic wavelength grid follows the wind via the reference
+			// fetch; local fetch selects the peak by varying amplitudes alone. This is
+			// required by the renderer, which interpolates amplitudes on the lattice.
+			var peak = PeakWavelength(speed, ReferenceFetch);
+			var shortest = Math.Max(MinWavelength, MinPeakRatio * peak);
+			var longest = Math.Max(shortest, MaxPeakRatio * peak);
+			var step = Math.Pow(longest / shortest, 1.0 / (EpochComponents - 1));
+			Span<double> wavelengths = stackalloc double[EpochComponents];
+			wavelengths[0] = shortest;
+			for (var i = 1; i < EpochComponents; i++) wavelengths[i] = wavelengths[i - 1] * step;
+
+			Span<double> a = stackalloc double[EpochComponents];
+			Span<double> b = stackalloc double[EpochComponents];
+			Span<double> c = stackalloc double[EpochComponents];
+			Span<double> d = stackalloc double[EpochComponents];
+			NodeAmplitudes(cell.A, sector, speed, wavelengths, a);
+			if (cell.B == cell.A) a.CopyTo(b);
+			else NodeAmplitudes(cell.B, sector, speed, wavelengths, b);
+			if (cell.C == cell.A) a.CopyTo(c);
+			else NodeAmplitudes(cell.C, sector, speed, wavelengths, c);
+			if (cell.D == cell.C) c.CopyTo(d);
+			else if (cell.D == cell.B) b.CopyTo(d);
+			else NodeAmplitudes(cell.D, sector, speed, wavelengths, d);
+
+			for (var i = 0; i < EpochComponents; i++)
+			{
+				var fraction = i / (double)(EpochComponents - 1);
+				var spread = ShortSpread + fraction * (LongSpread - ShortSpread);
+				// Permute across the spectrum rather than correlating wavelength and direction.
+				var spreadFraction = ((i * 5 + EpochComponents / 2) % EpochComponents) / (double)(EpochComponents - 1);
+				var heading = direction + (2 * spreadFraction - 1) * spread;
+				var k = 2 * Math.PI / wavelengths[i];
+				var omega = Math.Sqrt(PhysicalConstants.Gravity * k);
+				var phase = 2 * Math.PI * Hash(epoch, i) - omega * elapsed;
+				var amplitude = weight * cell.Blend(a[i], b[i], c[i], d[i]);
+				destination[i] = new WaveComponent(amplitude, k * Math.Cos(heading), k * Math.Sin(heading), phase);
+			}
 		}
 
-		private void BandHeights(int node, int sector, double speed, out double shortHeight, out double longHeight)
+		private void NodeAmplitudes(int node, int sector, double speed, ReadOnlySpan<double> wavelengths, Span<double> amplitudes)
 		{
 			var sample = _field.Node(node, sector);
 			var swell = SwellHeightAt(node);
 			var cap = DepthHeightRatio * sample.Depth;
-			// Reserve the swell variance before limiting the wind sea. Hs = 4*sqrt(variance).
+			// Reserve swell variance before limiting wind sea. Hs = 4*sqrt(variance).
 			var available = Math.Sqrt(Math.Max(0, cap * cap - swell * swell));
-			var total = Math.Min(available, FetchHeight(speed, sample.Fetch));
-			shortHeight = Math.Min(total, FetchHeight(speed, Math.Min(sample.Fetch, ShortFetchLimit)));
-			longHeight = Math.Sqrt(Math.Max(0, total * total - shortHeight * shortHeight));
+			var height = Math.Min(available, FetchHeight(speed, sample.Fetch));
+			if (height == 0)
+			{
+				amplitudes.Clear();
+				return;
+			}
+			var peak = Math.Max(MinWavelength, PeakWavelength(speed, sample.Fetch));
+			var sum = 0.0;
+			for (var i = 0; i < EpochComponents; i++)
+			{
+				var ratio = wavelengths[i] / peak;
+				var squared = ratio * ratio;
+				// PM spectral density integrated over equally spaced log-frequency bins:
+				// f*S(f) proportional to (lambda/lambdaPeak)^2 * exp(-1.25*ratio^2).
+				// A simple JONSWAP-like triangular enhancement concentrates the young sea
+				// at its local peak; the tail retains some shorter, steeper waves.
+				var boost = 1 + PeakEnhancement * Math.Max(0, 1 - Math.Abs(ratio - 1) / PeakWidth);
+				var varianceWeight = squared * Math.Exp(-SpectrumDecay * squared) * boost;
+				amplitudes[i] = varianceWeight;
+				sum += varianceWeight;
+			}
+			var scale = height / Math.Sqrt(8 * sum);
+			for (var i = 0; i < EpochComponents; i++)
+			{
+				// Normalize to the fetch/depth-limited Hs. The last-resort breaking
+				// cap only removes variance if a component would be physically unstable.
+				amplitudes[i] = Math.Min(scale * Math.Sqrt(amplitudes[i]), 0.5 * BreakingSteepness * wavelengths[i]);
+			}
+		}
+
+		private static double PeakWavelength(double speed, double fetch)
+		{
+			var dimensionlessFetch = PhysicalConstants.Gravity * fetch / (speed * speed);
+			var period = SmbPeriod * speed / PhysicalConstants.Gravity *
+				Math.Tanh(SmbPeriodFetch * Math.Pow(dimensionlessFetch, SmbPeriodPower));
+			return PhysicalConstants.Gravity * period * period / (2 * Math.PI);
 		}
 
 		private static double FetchHeight(double speed, double fetch)
@@ -181,25 +256,6 @@ namespace FerrySim.Core.Sea
 
 		private double SwellAt(SeaField.Cell cell) =>
 			cell.Blend(SwellHeightAt(cell.A), SwellHeightAt(cell.B), SwellHeightAt(cell.C), SwellHeightAt(cell.D));
-
-		private static void WriteBand(Span<WaveComponent> destination, long epoch, int firstIndex, double elapsed,
-			double direction, double spread, double minWavelength, double maxWavelength, double height)
-		{
-			// Equal variance among the six cosine components: sum(A²/2) = (Hs/4)².
-			var amplitude = height / Math.Sqrt(8 * BandCount);
-			for (var i = 0; i < BandCount; i++)
-			{
-				var fraction = i / (double)(BandCount - 1);
-				var wavelength = minWavelength + fraction * (maxWavelength - minWavelength);
-				// Alternate direction across the spectrum rather than correlating wavelength and direction.
-				var spreadFraction = ((i * (BandCount - 1) + BandCount / 2) % BandCount) / (double)(BandCount - 1);
-				var heading = direction + (2 * spreadFraction - 1) * spread;
-				var k = 2 * Math.PI / wavelength;
-				var omega = Math.Sqrt(PhysicalConstants.Gravity * k);
-				var phase = 2 * Math.PI * Hash(epoch, firstIndex + i) - omega * elapsed;
-				destination[i] = new WaveComponent(amplitude, k * Math.Cos(heading), k * Math.Sin(heading), phase);
-			}
-		}
 
 		private static double Hash(long epoch, int index)
 		{

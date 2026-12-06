@@ -310,7 +310,7 @@ namespace FerrySim.Sim.Tests
 			Assert.That(legacy.Header.ContainsKey("sea_sha256"), Is.False);
 			var digest = WriteSea();
 			var waves = Record();
-			Assert.That(waves.Header["sea_model"], Is.EqualTo(WindSea.ModelVersion));
+			Assert.That(waves.Header["sea_model"], Is.EqualTo("wind-swell/2"));
 			Assert.That(waves.Header["sea_sha256"], Is.EqualTo(digest));
 			Assert.That(waves.StateDigest, Is.Not.EqualTo(legacy.StateDigest));
 			foreach (var recording in new[] { legacy, waves })
@@ -324,6 +324,8 @@ namespace FerrySim.Sim.Tests
 				Assert.That(_runner.ReplayCompleted, Is.True);
 				Assert.That(_runner.ReplayResult.Matches, Is.True, _runner.ReplayResult.ToString());
 			}
+			PreserveSeaFixture("wind-only");
+			RefusesVersionOne(waves);
 			var different = WriteSea(10);
 			Assert.That(different, Is.Not.EqualTo(digest));
 			var refused = ReplayPlayer.Verify(waves, _runner.Parameters, new VesselDynamicsFactory(), packs: _runner.EnvironmentPacks);
@@ -387,7 +389,7 @@ namespace FerrySim.Sim.Tests
 			Assert.That(_runner.RunEnvironment.ObserverWakeField, Is.Null, "without a sea pack, even traffic wakes are calm");
 			var digest = WriteSea();
 			var waves = Record();
-			Assert.That(waves.SeaModel, Is.EqualTo(RunEnvironment.WakeModelVersion));
+			Assert.That(waves.SeaModel, Is.EqualTo("wind-swell-wake/2"));
 			Assert.That(waves.SeaDigest, Is.EqualTo(digest));
 			Assert.That(waves.TrafficRemovedMmsi, Is.EqualTo(366100000));
 			var field = _runner.RunEnvironment.ObserverWakeField;
@@ -432,6 +434,37 @@ namespace FerrySim.Sim.Tests
 				for (var frame = 0; frame < 1000 && !_runner.ReplayCompleted; frame++) _runner.AdvanceFrame(.1);
 				Assert.That(_runner.ReplayCompleted, Is.True);
 				Assert.That(_runner.ReplayResult.Matches, Is.True, _runner.ReplayResult.ToString());
+			}
+			PreserveSeaFixture("wind-wakes");
+			RefusesVersionOne(waves);
+			RefusesVersionOne(oldWind);
+		}
+
+		private void RefusesVersionOne(RecordedRun recording)
+		{
+			var path = Path.Combine(Path.GetDirectoryName(recording.TelemetryPath), Guid.NewGuid().ToString("N") + "-obsolete.csv");
+			var oldModel = recording.SeaModel.Replace("/2", "/1");
+			File.WriteAllText(path, File.ReadAllText(recording.TelemetryPath).Replace("# sea_model: " + recording.SeaModel, "# sea_model: " + oldModel));
+			var obsolete = RecordedRun.Load(path);
+			Assert.That(obsolete.SeaModel, Is.EqualTo(oldModel));
+			var result = ReplayPlayer.Verify(obsolete, _runner.Parameters, new VesselDynamicsFactory(),
+				packs: _runner.EnvironmentPacks, trafficPacks: _runner.TrafficPacks);
+			Assert.That(result.Matches, Is.False);
+			Assert.That(result.ToString(), Does.Contain("unsupported sea model").And.Contain(oldModel));
+		}
+
+		// Optional evidence output for rerunning model-version fixtures. Ordinary tests
+		// still use and clean up their independent temporary pack/recording directories.
+		private void PreserveSeaFixture(string name)
+		{
+			var output = System.Environment.GetEnvironmentVariable("FERRYSIM_SEA_FIXTURE_OUTPUT");
+			if (string.IsNullOrEmpty(output)) return;
+			var destination = Path.Combine(output, name);
+			foreach (var file in Directory.GetFiles(_root, "*", SearchOption.AllDirectories))
+			{
+				var target = Path.Combine(destination, Path.GetRelativePath(_root, file));
+				Directory.CreateDirectory(Path.GetDirectoryName(target));
+				File.Copy(file, target, true);
 			}
 		}
 

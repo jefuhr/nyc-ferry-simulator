@@ -37,7 +37,7 @@ namespace FerrySim.Sim
 		public const string PackText = "pack";
 
 		/// <summary>Composite wind, swell and traffic-wake recording identity.</summary>
-		public const string WakeModelVersion = "wind-swell-wake/1";
+		public const string WakeModelVersion = "wind-swell-wake/2";
 
 		private readonly DataEnvironment _observer;
 		private readonly EnvironmentReadout _uniformReadout;

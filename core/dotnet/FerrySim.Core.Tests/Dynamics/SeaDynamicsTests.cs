@@ -85,24 +85,30 @@ namespace FerrySim.Core.Tests.Dynamics
 			Assert.That(sea.Roll, Is.LessThan(calm.Roll));
 		}
 
-		[TestCase(0.0, "head-on")]
-		[TestCase(90.0, "beam-on")]
-		public void Plausibility_StationaryHullInHarborChop(double headingDeg, string aspect)
+		[TestCase(10, 0.0, 0, "head-on")]
+		[TestCase(10, 90.0, 0, "beam-on")]
+		[TestCase(8, 0.0, 0, "head-on")]
+		[TestCase(8, 90.0, 0, "beam-on")]
+		[TestCase(12, 0.0, 0, "head-on")]
+		[TestCase(12, 90.0, 0, "beam-on")]
+		[TestCase(12, 0.0, 20, "head-on")]
+		public void Plausibility_HullInHarborChop(double speed, double headingDeg, double knots, string aspect)
 		{
-			// Fixed heading/position isolates encounter direction from wind-induced yaw and drift.
-			// Use the real T-class oscillator parameters and waterplane, with no planar force input.
+			// Fixed heading and prescribed track speed isolate encounter direction/frequency from
+			// wind-induced yaw and drift. Use the real T-class oscillator and waterplane.
+			// Constant sinkage is omitted here so the reported heave SD is only wave response.
 			var p = ManeuverRunner.Load("t-class.json");
-			var sea = new WindSea(Wind(-10), new SeaField(10000, 0, 50));
+			var sea = new WindSea(Wind(-speed), new SeaField(10000, 0, 50));
 			var response = new MotionResponse(p);
 			var roll = new Moments(); var pitch = new Moments(); var heave = new Moments();
 			for (var i = 0; i < 30000; i++)
 			{
-				sea.SampleHull(0, 0, Angles.ToRadians(headingDeg), p.Particulars.LengthWaterline.Value,
+				sea.SampleHull(i * 0.01 * knots * (1852.0 / 3600), 0, Angles.ToRadians(headingDeg), p.Particulars.LengthWaterline.Value,
 					p.Particulars.Beam.Value, i * 0.01, out var excitation);
 				response.Step(0.01, p.Particulars.Displacement.Value, 0, 0, 0, 0, excitation);
 				roll.Add(Angles.ToDegrees(response.Roll)); pitch.Add(Angles.ToDegrees(response.Pitch)); heave.Add(response.Heave);
 			}
-			TestContext.Out.WriteLine($"{aspect}: roll SD={roll.StdDev:F4} deg, pitch SD={pitch.StdDev:F4} deg, heave SD={heave.StdDev:F4} m");
+			TestContext.Out.WriteLine($"wind={speed} m/s, STW={knots} kn {aspect}: roll SD={roll.StdDev:F4} deg, pitch SD={pitch.StdDev:F4} deg, heave SD={heave.StdDev:F4} m");
 			Assert.That(roll.StdDev, Is.InRange(0.01, 10));
 			Assert.That(pitch.StdDev, Is.InRange(0.01, 10));
 			Assert.That(heave.StdDev, Is.InRange(0.005, 1));
