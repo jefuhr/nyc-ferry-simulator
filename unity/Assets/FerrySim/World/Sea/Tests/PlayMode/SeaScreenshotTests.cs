@@ -239,8 +239,20 @@ namespace FerrySim.World.Sea.Tests
 			// The camera of the patch-boundary shot. Before: whitecaps from crest steepness alone; after: the threshold broken up
 			// by world-space noise. Displacement is unchanged (the shader mirror tests cover it), so only the foam may move.
 			yield return Look(-3000, -300, 40, -3000, -1300);
-			_material.SetFloat("_FoamBreakup", 0f);
 			yield return Sea(_windy);
+
+			// Foam is what a capture with foam switched off does not have, so sky glints never count as whitecaps.
+			var crestStart = _material.GetFloat("_FoamCrestStart");
+			var crestEnd = _material.GetFloat("_FoamCrestEnd");
+			_material.SetFloat("_FoamCrestStart", 50f);
+			_material.SetFloat("_FoamCrestEnd", 51f);
+			yield return null;
+			var noFoam = Capture();
+			_material.SetFloat("_FoamCrestStart", crestStart);
+			_material.SetFloat("_FoamCrestEnd", crestEnd);
+
+			_material.SetFloat("_FoamBreakup", 0f);
+			yield return null;
 			var before = Capture();
 			Save(before, "sea-whitecaps-before.png");
 			_material.SetFloat("_FoamBreakup", 1f);
@@ -248,15 +260,18 @@ namespace FerrySim.World.Sea.Tests
 			var after = Capture();
 			Save(after, "sea-whitecaps-after.png");
 
-			var rows = Height * 2 / 5;
-			var foamBefore = FoamFraction(before, 0, rows);
-			var foamAfter = FoamFraction(after, 0, rows);
-			var spreadBefore = FoamBlockSpread(before, rows);
-			var spreadAfter = FoamBlockSpread(after, rows);
-			Debug.Log($"Whitecaps from 40 m, lower {rows} rows: foam {foamBefore:P2} before, {foamAfter:P2} after; block-to-block spread (coefficient of variation along each row of 40 px blocks) {spreadBefore:F3} before, {spreadAfter:F3} after");
-			Assert.That(foamBefore, Is.GreaterThan(0.002), "there are whitecaps to break up");
-			Assert.That(foamAfter, Is.InRange(0.4 * foamBefore, 1.6 * foamBefore), "breaking up the pattern keeps about as much foam");
-			Assert.That(spreadAfter, Is.GreaterThan(1.25 * spreadBefore), "whitecaps vary from place to place instead of repeating");
+			// The lower 30 % of the frame: whitecaps big enough to see, well short of the horizon.
+			var rows = Height * 3 / 10;
+			var foamBefore = FoamMask(before, noFoam, rows);
+			var foamAfter = FoamMask(after, noFoam, rows);
+			var coverBefore = foamBefore.Count / (double)(rows * Width);
+			var coverAfter = foamAfter.Count / (double)(rows * Width);
+			var latticeBefore = LatticePeak(foamBefore, rows);
+			var latticeAfter = LatticePeak(foamAfter, rows);
+			Debug.Log($"Whitecaps from 40 m, lower {rows} rows: foam {coverBefore:P2} before, {coverAfter:P2} after; lattice peak (strongest repeat of the foam pattern 16 px or more away, per 48-row band) {latticeBefore:F3} before, {latticeAfter:F3} after");
+			Assert.That(coverBefore, Is.GreaterThan(0.002), "there are whitecaps to break up");
+			Assert.That(coverAfter, Is.InRange(0.6 * coverBefore, 1.6 * coverBefore), "breaking up the pattern keeps about as much foam");
+			Assert.That(latticeAfter, Is.LessThan(0.85 * latticeBefore), "whitecaps repeat on a lattice less");
 		}
 
 		[UnityTest]
@@ -635,39 +650,57 @@ namespace FerrySim.World.Sea.Tests
 
 		private static bool IsFoam(Color32 c) => Luminance(c) > 0.72 && Math.Max(c.r, Math.Max(c.g, c.b)) - Math.Min(c.r, Math.Min(c.g, c.b)) < 40;
 
-		/// <summary>
-		/// How much foam cover varies between 40 px blocks at the same distance: the coefficient of variation along each block row,
-		/// averaged over rows with foam. A regular lattice of whitecaps gives every block about the same cover.
-		/// </summary>
-		private static double FoamBlockSpread(Texture2D texture, int rows)
+		/// <summary>Pixels (y * Width + x) in the lower rows that are clearly brighter than in the same frame drawn without foam.</summary>
+		private static HashSet<int> FoamMask(Texture2D with, Texture2D without, int rows)
 		{
-			const int block = 40;
-			var pixels = texture.GetPixels32();
+			var pa = with.GetPixels32();
+			var pb = without.GetPixels32();
+			var mask = new HashSet<int>();
+			for (var y = 0; y < rows; y++)
+			{
+				for (var x = 0; x < Width; x++)
+				{
+					var i = y * Width + x;
+					if (Luminance(pa[i]) - Luminance(pb[i]) > 0.1) mask.Add(i);
+				}
+			}
+
+			return mask;
+		}
+
+		/// <summary>
+		/// How strongly a foam mask repeats itself: in each 48-row band, the largest share of foam pixels that find another
+		/// foam pixel at one offset of 16 to 80 px across and 0 to 32 px up (past a single whitecap), averaged over bands with
+		/// foam. A lattice of whitecaps puts its neighbours at fixed offsets; scattered whitecaps do not.
+		/// </summary>
+		private static double LatticePeak(HashSet<int> mask, int rows)
+		{
+			const int band = 48;
 			double total = 0;
 			var counted = 0;
-			var covers = new double[Width / block];
-			for (var y0 = 0; y0 + block <= rows; y0 += block)
+			for (var y0 = 0; y0 + band <= rows; y0 += band)
 			{
-				double sum = 0, squares = 0;
-				for (var b = 0; b < covers.Length; b++)
+				var points = mask.Where(i => i / Width >= y0 && i / Width < y0 + band).ToList();
+				if (points.Count < 60) continue;
+				var best = 0;
+				for (var dy = 0; dy <= 32; dy += 2)
 				{
-					var foam = 0;
-					for (var y = y0; y < y0 + block; y++)
+					for (var dx = -80; dx <= 80; dx += 2)
 					{
-						for (var x = b * block; x < (b + 1) * block; x++)
+						if (Math.Abs(dx) < 16 || (dy == 0 && dx < 0)) continue;
+						var pairs = 0;
+						foreach (var i in points)
 						{
-							if (IsFoam(pixels[y * Width + x])) foam++;
+							var x = i % Width + dx;
+							var y = i / Width + dy;
+							if (x >= 0 && x < Width && y < Height && mask.Contains(y * Width + x)) pairs++;
 						}
-					}
 
-					covers[b] = foam / (double)(block * block);
-					sum += covers[b];
-					squares += covers[b] * covers[b];
+						best = Math.Max(best, pairs);
+					}
 				}
 
-				var mean = sum / covers.Length;
-				if (mean < 1e-4) continue;
-				total += Math.Sqrt(Math.Max(0, squares / covers.Length - mean * mean)) / mean;
+				total += best / (double)points.Count;
 				counted++;
 			}
 
