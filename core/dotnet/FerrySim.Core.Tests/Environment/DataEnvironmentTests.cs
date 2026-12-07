@@ -161,6 +161,149 @@ namespace FerrySim.Core.Tests.Env
 			Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
 		}
 
+		[TestCase(false)]
+		[TestCase(true)]
+		public void WaterLevelWeights_MatchTheLevelWithoutChangingLegacyArithmetic(bool domain)
+		{
+			var env = WeightEnvironment(domain);
+			var gauges = env.Pack.WaterLevelStations;
+			var weights = new double[gauges.Count + 4];
+			var differentBits = 0;
+			var exactPoints = 0;
+			var maxError = 0.0;
+			var points = new[] {
+				(-9000.0, -1000.0), (-5000.0, 0.0), (-5000.0, 10000.0), (-5000.0, 4937.83),
+				(-2000.0, 1729.0), (Math.BitIncrement(-2000.0), 1729.0), (0.17, 751.32),
+				(Math.BitDecrement(2000.0), 5000.0), (2000.0, 5000.0), (5000.0, 0.0),
+				(7000.0, 10000.0), (8973.92, 3294.57)
+			};
+			foreach (var (north, east) in points)
+			{
+				Array.Fill(weights, -99.0);
+				var samples = env.Coverage.Samples;
+				env.WaterLevelWeights(north, east, weights, 2);
+				Assert.That(env.Coverage.Samples, Is.EqualTo(samples), "weight lookup must not count a time sample");
+				Assert.That(weights[0], Is.EqualTo(-99));
+				Assert.That(weights[1], Is.EqualTo(-99));
+				Assert.That(weights[weights.Length - 2], Is.EqualTo(-99));
+				Assert.That(weights[weights.Length - 1], Is.EqualTo(-99));
+				var total = 0.0;
+				for (var i = 0; i < gauges.Count; i++)
+				{
+					Assert.That(weights[i + 2], Is.InRange(0.0, 1.0));
+					total += weights[i + 2];
+				}
+				Assert.That(total, Is.EqualTo(1).Within(1e-12));
+
+				foreach (var time in new[] { -20000.0, 0.0, 123.4, 11234.5, 100000.0 })
+				{
+					var packTime = Math.Max(env.Pack.CoverageStart, Math.Min(env.Pack.CoverageEnd, env.PackTime(time)));
+					var weighted = 0.0;
+					var oneHot = false;
+					for (var i = 0; i < gauges.Count; i++)
+					{
+						weighted += weights[i + 2] * gauges[i].Level.Sample(packTime);
+						oneHot |= weights[i + 2] == 1;
+					}
+					var actual = env.SampleWaterLevel(north, east, time);
+					var old = FrozenWaterLevel(gauges, domain, north, east, packTime);
+					Assert.That(BitConverter.DoubleToInt64Bits(actual), Is.EqualTo(BitConverter.DoubleToInt64Bits(old)),
+						"physics must keep the original multiply/sum/divide and lerp evaluation order");
+					Assert.That(weighted, Is.EqualTo(actual).Within(1e-12));
+					maxError = Math.Max(maxError, Math.Abs(weighted - actual));
+					if (oneHot)
+					{
+						exactPoints++;
+						Assert.That(BitConverter.DoubleToInt64Bits(weighted), Is.EqualTo(BitConverter.DoubleToInt64Bits(actual)));
+					}
+					else if (BitConverter.DoubleToInt64Bits(weighted) != BitConverter.DoubleToInt64Bits(actual)) differentBits++;
+				}
+			}
+			Assert.That(exactPoints, Is.Positive);
+			Assert.That(differentBits, Is.Positive, "a normalized dot product really does change physics bits");
+			TestContext.Out.WriteLine($"domain={domain}: {exactPoints} one-hot bit-exact samples, {differentBits} multi-gauge rounding differences, max error {maxError:E3} m");
+		}
+
+		[TestCase(false)]
+		[TestCase(true)]
+		public void WaterLevelWeights_IsAllocationFreeAndRejectsShortStorage(bool domain)
+		{
+			var env = WeightEnvironment(domain);
+			var count = env.Pack.WaterLevelStations.Count;
+			var weights = new double[count + 1];
+			Assert.Throws<ArgumentException>(() => env.WaterLevelWeights(0, 0, null, 0));
+			Assert.Throws<ArgumentException>(() => env.WaterLevelWeights(0, 0, weights, -1));
+			Assert.Throws<ArgumentException>(() => env.WaterLevelWeights(0, 0, weights, 2));
+			Assert.Throws<ArgumentException>(() => env.WaterLevelWeights(0, 0, new double[count - 1], 0));
+			env.WaterLevelWeights(0, 0, weights, 1);
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			for (var i = 0; i < 10000; i++)
+				env.WaterLevelWeights(-7000 + i * 1.4, 1234.5, weights, 1);
+			Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+			Assert.That(env.Coverage.Samples, Is.Zero);
+			Assert.That(env.Coverage.TimeHolds, Is.Zero);
+		}
+
+		[Test]
+		public void WaterLevelWeights_SingleGaugeIsExactlyOne()
+		{
+			var env = Environment(PackFixtures.Depth(20, PackFixtures.FlatGrid("g", 0, 0, 10, 2, 2, -5)),
+				new[] { PackFixtures.Gauge("only", 3, 4, t => -0.375) });
+			var weights = new double[1];
+			env.WaterLevelWeights(1000, -500, weights, 0);
+			Assert.That(weights[0], Is.EqualTo(1));
+			Assert.That(BitConverter.DoubleToInt64Bits(weights[0] * env.Pack.WaterLevelStations[0].Level.Sample(0)),
+				Is.EqualTo(BitConverter.DoubleToInt64Bits(env.SampleWaterLevel(1000, -500, 0))));
+		}
+
+		private static DataEnvironment WeightEnvironment(bool domain)
+		{
+			// Deliberately interleave the domains and reverse northern order relative to pack order.
+			var gauges = new[] {
+				PackFixtures.Gauge("inner", -5000, 10000, t => 0.83 + 0.19 * Math.Sin(t / 8000)),
+				PackFixtures.Gauge("north2", 7000, 10000, t => -0.63 + 0.38 * Math.Cos(t / 7000)),
+				PackFixtures.Gauge("outer", -5000, 0, t => 0.17 + 0.41 * Math.Sin(t / 9000)),
+				PackFixtures.Gauge("north1", 5000, 0, t => 0.75 + 0.44 * Math.Cos(t / 6000))
+			};
+			var depth = PackFixtures.Depth(20, PackFixtures.FlatGrid("g", -10000, -10000, 10000, 3, 3, -5));
+			var rule = domain ? new WaterLevelBlend(1, 0, -2000, 2000, -5000, 0, "outer", "inner", new[] { "north1", "north2" }) : null;
+			var pack = new EnvironmentPack(PackFixtures.Region, PackFixtures.Date, PackFixtures.Epoch,
+				PackFixtures.CoverageStart, PackFixtures.CoverageEnd, depth, new[] { StillWater }, gauges, new[] { StillAir }, null, "", null, rule);
+			return new DataEnvironment(pack, PackFixtures.Epoch.AddHours(2));
+		}
+
+		// Frozen pre-accessor arithmetic, including northern domain order and endpoint short circuits.
+		private static double FrozenWaterLevel(IReadOnlyList<WaterLevelStation> gauges, bool domain, double north, double east, double time)
+		{
+			double Idw(int[] indices)
+			{
+				var total = 0.0;
+				var sum = 0.0;
+				foreach (var i in indices)
+				{
+					var dn = north - gauges[i].North;
+					var de = east - gauges[i].East;
+					var squared = dn * dn + de * de;
+					var level = gauges[i].Level.Sample(time);
+					if (squared <= 1e-12) return level;
+					var weight = 1.0 / squared;
+					total += weight;
+					sum += weight * level;
+				}
+				return sum / total;
+			}
+			if (!domain) return Idw(new[] { 0, 1, 2, 3 });
+			if (north >= 2000) return Idw(new[] { 3, 1 });
+			double Smooth(double x) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+			var fraction = Smooth(((north + 5000) * 0 + east * 10000) / 100000000);
+			var outer = gauges[2].Level.Sample(time);
+			var inner = gauges[0].Level.Sample(time);
+			var southern = fraction <= 0 ? outer : fraction >= 1 ? inner : outer + fraction * (inner - outer);
+			if (north <= -2000) return southern;
+			var legacy = Idw(new[] { 3, 1 });
+			return southern + Smooth((north + 2000) / 4000) * (legacy - southern);
+		}
+
 		[Test]
 		public void Tide_RaisesAndLowersTheDepth()
 		{
