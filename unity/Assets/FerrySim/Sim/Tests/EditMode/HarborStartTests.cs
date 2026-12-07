@@ -347,7 +347,7 @@ namespace FerrySim.Sim.Tests
 				Assert.That(_runner.ReplayResult.Matches, Is.True, _runner.ReplayResult.ToString());
 			}
 			PreserveSeaFixture("wind-only");
-			RefusesVersionOne(waves);
+			RefusesObsoleteModel(waves, "wind-swell/1");
 			var different = WriteSea(10);
 			Assert.That(different, Is.Not.EqualTo(digest));
 			var refused = ReplayPlayer.Verify(waves, _runner.Parameters, new VesselDynamicsFactory(), packs: _runner.EnvironmentPacks);
@@ -419,8 +419,8 @@ namespace FerrySim.Sim.Tests
 			Assert.That(field.MakesWake(_runner.Traffic.RemovedVessel), Is.False);
 			Assert.That(field.MakesWake(1), Is.True);
 
-			// The original wind-only model also allowed traffic. Write that model using
-			// the old composition (no extra surfaces), and include the same traffic log.
+			// The current wind-only model also allows traffic without wake excitation.
+			// Record that composition (no extra surfaces) with the same traffic log.
 			var pack = _runner.EnvironmentPacks.Load(_settings.environment.pack);
 			var runtime = HarborRuntimePackJson.Load(_runtime);
 			var seaPack = SeaPackJson.Load(Path.Combine(_root, "harbor/sea"));
@@ -458,21 +458,34 @@ namespace FerrySim.Sim.Tests
 				Assert.That(_runner.ReplayResult.Matches, Is.True, _runner.ReplayResult.ToString());
 			}
 			PreserveSeaFixture("wind-wakes");
-			RefusesVersionOne(waves);
-			RefusesVersionOne(oldWind);
+			RefusesObsoleteModel(waves, "wind-swell-wake/1");
+			RefusesObsoleteModel(waves, "wind-swell-wake/2");
+			RefusesObsoleteModel(oldWind, "wind-swell/1");
 		}
 
-		private void RefusesVersionOne(RecordedRun recording)
+		private void RefusesObsoleteModel(RecordedRun recording, string oldModel)
 		{
+			Assert.That(oldModel, Is.Not.EqualTo(recording.SeaModel), "the obsolete-model fixture must actually change identity");
 			var path = Path.Combine(Path.GetDirectoryName(recording.TelemetryPath), Guid.NewGuid().ToString("N") + "-obsolete.csv");
-			var oldModel = recording.SeaModel.Replace("/2", "/1");
-			File.WriteAllText(path, File.ReadAllText(recording.TelemetryPath).Replace("# sea_model: " + recording.SeaModel, "# sea_model: " + oldModel));
+			var lines = File.ReadAllLines(recording.TelemetryPath);
+			var index = Array.IndexOf(lines, "# sea_model: " + recording.SeaModel);
+			Assert.That(index, Is.GreaterThanOrEqualTo(0), "the recorded model header must be present");
+			lines[index] = "# sea_model: " + oldModel;
+			File.WriteAllLines(path, lines);
 			var obsolete = RecordedRun.Load(path);
 			Assert.That(obsolete.SeaModel, Is.EqualTo(oldModel));
+			Assert.That(obsolete.SeaModel, Is.Not.EqualTo(recording.SeaModel));
+			Assert.That(obsolete.SeaDigest, Is.EqualTo(recording.SeaDigest));
 			var result = ReplayPlayer.Verify(obsolete, _runner.Parameters, new VesselDynamicsFactory(),
 				packs: _runner.EnvironmentPacks, trafficPacks: _runner.TrafficPacks);
 			Assert.That(result.Matches, Is.False);
+			Assert.That(result.RowsCompared, Is.Zero, "refuse the model before simulating any rows");
 			Assert.That(result.ToString(), Does.Contain("unsupported sea model").And.Contain(oldModel));
+			var id = _runner.RunId;
+			var error = Assert.Throws<InvalidOperationException>(() => _runner.InitializeReplay(obsolete));
+			Assert.That(error.Message, Does.Contain("unsupported sea model").And.Contain(oldModel));
+			Assert.That(_runner.RunId, Is.EqualTo(id), "a refused replay must not replace the current run");
+			TestContext.WriteLine($"Refused {oldModel}; current models: {WindSea.ModelVersion}, {RunEnvironment.WakeModelVersion}.");
 		}
 
 		// Optional evidence output for rerunning model-version fixtures. Ordinary tests
