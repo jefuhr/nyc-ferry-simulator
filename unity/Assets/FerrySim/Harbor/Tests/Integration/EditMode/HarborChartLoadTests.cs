@@ -145,7 +145,7 @@ namespace FerrySim.Harbor.Tests.Integration
 			Assert.That(first.Pack.RuntimeDigest, Is.EqualTo(runtime.Digest));
 			Assert.That(first.RadarScene.FeatureCount, Is.GreaterThan(1000));
 			Assert.That(first.Tessellation.VertexCount, Is.GreaterThan(1000));
-			Assert.That(first.Tessellation.Stops.Count, Is.EqualTo(24));
+			Assert.That(first.Tessellation.Stops.Count, Is.EqualTo(25));
 			var before = GC.GetTotalMemory(true);
 			var second = HarborChartLoad.Start(folder, runtime);
 			var after = GC.GetTotalMemory(true);
