@@ -60,7 +60,7 @@ def test_writer_validation_repeat_and_corruption(inputs,tmp_path):
 	assert not validate(h,c,a)['passed']
 
 
-def test_provisional_expanded_skyline_budget_retains_complete_previous_output(inputs,tmp_path,monkeypatch):
+def test_expanded_skyline_budget_retains_complete_previous_output(inputs,tmp_path,monkeypatch):
 	from ferrydata.buildings import build as pipeline
 	assert pipeline.MAX_TOTAL_BYTES == 120_000_000
 	h,c=inputs
@@ -68,7 +68,7 @@ def test_provisional_expanded_skyline_budget_retains_complete_previous_output(in
 	build(h,c,out,log=lambda _:None)
 	before=digest(out)
 	monkeypatch.setattr(pipeline,'MAX_TOTAL_BYTES',1)
-	with pytest.raises(ValueError,match='exceeds 1 byte provisional skyline budget'):
+	with pytest.raises(ValueError,match='exceeds 1 byte skyline budget'):
 		build(h,c,out,log=lambda _:None)
 	# The full candidate's measured total is available, but it is not published.
 	stage=out.with_name(out.name+'.building')

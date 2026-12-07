@@ -38,7 +38,7 @@ Build order: AIS, harbor tiles, the operational depth floor (`ferrydata.harbor_l
 
 Compared with v0.5: all 29 earlier depth grids are byte-identical; 26 of 29 earlier skyline tiles are byte-identical, and five building files in the other three differ in height by at most 0.546 mm where a new neighbouring tile now supplies the geoid sample on the shared edge. One building (`nyc:1306329`) was edited by the city between the October and December downloads; `data-pipeline/ferrydata/buildings/source-conflicts.json` pins the October footprint for it on both sides of the tile edge.
 
-**Size limits are not settled.** The skyline limit (120,000,000 bytes) and the chart limit (45,000,000 bytes) are provisional. A measurement build of this revision produced a 583,906,246-byte Mac disk image and a 526,643,926-byte Windows zip, both above the 500,000,000-byte download limit, so `scripts/release.sh` refuses this revision until the owner sets new limits or the payload is reduced.
+**Size limits (owner's decision, December 7, 2026).** A measurement build of this revision produced a 583,906,246-byte Mac disk image and a 526,643,926-byte Windows zip; v0.4.9 was 398,723,250 and 351,158,741 bytes. The download limit rises from 500,000,000 to 650,000,000 bytes, the skyline limit from 100,000,000 to 120,000,000 bytes and the chart limit to 45,000,000 bytes.
 
 ## v0.5 processed-data exception (approved December 3, 2026)
 
@@ -82,7 +82,7 @@ Under `artifacts/release/<label>/`:
 
 | File | Evidence |
 |---|---|
-| `*-mac.dmg`, `*-windows-x64.zip` | Actual platform downloads; a download over 500,000,000 bytes stops the script before optimization |
+| `*-mac.dmg`, `*-windows-x64.zip` | Actual platform downloads; a download over 650,000,000 bytes stops the script before optimization |
 | `SHA256SUMS.txt` | SHA-256 of both downloads |
 | `release-manifest.json` | Version/commit/dirty state, exact download sizes and hashes, full harbor inventory, schemas/source digests, exclusions and smoke summary |
 | `payload-inventory.json` | All intended source files, sizes/hashes and per-root totals/hash receipts |

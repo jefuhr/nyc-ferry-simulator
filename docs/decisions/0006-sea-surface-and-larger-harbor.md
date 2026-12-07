@@ -73,7 +73,7 @@ This record fixes the interfaces the parallel tasks build against. It amends the
 - **Water levels use two domains.** North of a transition at the Narrows the level is the v0.5 three-gauge blend, bit for bit, so no existing landing changed. South of it only Sandy Hook and North Channel contribute. The day manifest carries the rule as the optional `water_level_blend` object; a pack without it behaves as before. Tide timing at Rockaway has no local gauge behind it: against published offsets for Canarsie and Mill Basin the median error is 12 to 18 minutes and the worst 42.
 - **The operational depth floor is rebuilt by the same method on the larger harbor.** All 29 earlier depth grids are byte-identical to v0.5. It lowers 45 cells in the Rockaway tile.
 - **A navigation aid outside the datum bounds is left out only within the 250 m tile margin.** Farther out, or with a non-finite position, it is a data fault. The radar and the navigation world share the rule.
-- **The chart pack limit is 40,000,000 bytes, provisionally,** until memory and release size are measured with the full skyline.
+- **Size limits rise with the measured harbor** (owner's decision, 2026-12-07): each download 650,000,000 bytes (measured 583,906,246 for Mac and 526,643,926 for Windows), the skyline 120,000,000 bytes (measured 118,852,045) and the chart pack 45,000,000 bytes (measured 43,125,564).
 - **The budgets of 0004 stand** until measured on the larger harbor: peak process memory under 2,000,000,000 bytes, no streaming frame over 20 ms, first full view within 3 s. The frame tail already fails on `main` (issue #3); this work must add no new failing frames against the same benchmark.
 
 ### Ownership
@@ -100,4 +100,3 @@ Coordinator only, as in 0005: `core/FerrySim.Core/Contracts/**`, `unity/Assets/F
   - measured wave data for the Lower Bay and the ocean side of Rockaway;
   - a deep-draft Rockaway vessel;
   - waves and wakes acting on the planar model;
-  - release size limits for the larger harbor, once measured.
