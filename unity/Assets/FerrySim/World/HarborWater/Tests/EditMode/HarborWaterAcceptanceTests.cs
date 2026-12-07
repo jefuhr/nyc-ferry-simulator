@@ -38,7 +38,7 @@ namespace FerrySim.HarborWater.Tests
 				var face = group.First(row => (bool? )row["primary_face"] == true);
 				return (Id: "landing-" + group.Key, North: ((double)face["start_ne_m"][0] + (double)face["end_ne_m"][0]) / 2, East: ((double)face["start_ne_m"][1] + (double)face["end_ne_m"][1]) / 2);
 			}).ToArray();
-			Assert.That(landings.Length, Is.EqualTo(24));
+			Assert.That(landings.Length, Is.EqualTo(25), "the 24 ferry landings and Rockaway");
 			var knots = pack.WaterLevelStations.SelectMany(gauge => Enumerable.Range(0, gauge.Level.Count).Select(gauge.Level.Time)).Where(time => time >= 0 && time <= 86400).Distinct().OrderBy(time => time).ToArray();
 			var pier = landings.First(point => point.Id == "landing-87");
 			var distant = landings.OrderByDescending(point => Math.Pow(point.North - pier.North, 2) + Math.Pow(point.East - pier.East, 2)).First();
@@ -48,9 +48,10 @@ namespace FerrySim.HarborWater.Tests
 			var positions = landings.Concat(pack.Depth.Grids.SelectMany(grid => new[] { (Id: "corner", North: grid.OriginNorth, East: grid.OriginEast), (Id: "corner", North: grid.OriginNorth, East: grid.EndEast), (Id: "corner", North: grid.EndNorth, East: grid.OriginEast), (Id: "corner", North: grid.EndNorth, East: grid.EndEast), })).Distinct().ToArray();
 			var anchors = CheckAnchors(service, positions, knots);
 			var upload = CheckUpdates(service, pack);
-			File.WriteAllText(Path.Combine(Output, "water-summary.csv"), "metric,value\n" + Csv("surface_samples", surface.Samples) + Csv("surface_max_error_m", surface.Error) + Csv("uniform_cell_m", HarborWaterPatch.Spacing) + Csv("refined_cells", 0) + Csv("anchor_positions", positions.Length) + Csv("landing_midpoints", landings.Length) + Csv("anchor_max_error_m", anchors) + Csv("edge_max_gap_m", seam) + Csv("patches", upload.Patches) + Csv("vertices", upload.Vertices) + Csv("update_ms", upload.Milliseconds) + Csv("update_GC_Alloc_markers", upload.Allocations));
+			File.WriteAllText(Path.Combine(Output, "water-summary.csv"), "metric,value\n" + Csv("surface_samples", surface.Samples) + Csv("surface_max_error_m", surface.Error) + Csv("uniform_cell_m", HarborWaterPatch.Spacing) + Csv("refined_cells", 0) + Csv("anchor_positions", positions.Length) + Csv("landing_midpoints", landings.Length) + Csv("anchor_max_error_m", anchors) + Csv("edge_max_gap_m", seam) + Csv("patches", upload.Patches) + Csv("vertices", upload.Vertices) + Csv("update_ms", upload.Milliseconds) + Csv("update_GC_Alloc_markers", upload.Allocations) + Csv("tide_error_bound_m", HarborWaterPatch.TideErrorBound) + Csv("update_uploads", upload.Uploads));
 			TestContext.WriteLine(File.ReadAllText(Path.Combine(Output, "water-summary.csv")));
 			Assert.That(surface.Error, Is.LessThan(.02), "full 100 m lattice, both local tide extremes and spatial-spread extremes");
+			Assert.That(surface.Error + HarborWaterPatch.TideErrorBound, Is.LessThan(.02), "with the drawn water held up to the tide schedule's bound");
 			Assert.That(anchors, Is.LessThan(.01), "all landing midpoints and grid corners, each local tide extreme, four headings, 0/120 m origin shifts");
 			Assert.That(seam, Is.LessThan(.001), "identical shared-edge coordinates in adjacent local float frames");
 			Assert.That(upload.Allocations, Is.Zero, "calibrated GC.Alloc including Mesh.SetVertices");
@@ -231,7 +232,7 @@ namespace FerrySim.HarborWater.Tests
 			return maximum;
 		}
 
-		private static (int Patches, int Vertices, double Milliseconds, int Allocations) CheckUpdates(HarborWaterService service, EnvironmentPack pack)
+		private static (int Patches, int Vertices, double Milliseconds, int Allocations, int Uploads) CheckUpdates(HarborWaterService service, EnvironmentPack pack)
 		{
 			var root = new GameObject("harbor-water-update-cost");
 			root.AddComponent<CesiumGeoreference>();
@@ -256,6 +257,7 @@ namespace FerrySim.HarborWater.Tests
 				}
 
 				HarborWaterTests.CalibrateAllocationRecorder();
+				var uploads = -patches.Sum(patch => patch.Uploads);
 				var timer = new Stopwatch();
 				var recorder = HarborWaterTests.BeginAllocations();
 				timer.Start();
@@ -269,7 +271,8 @@ namespace FerrySim.HarborWater.Tests
 
 				timer.Stop();
 				var allocations = HarborWaterTests.EndAllocations(recorder);
-				return (patches.Count, patches.Sum(patch => patch.NodeCount), timer.Elapsed.TotalMilliseconds / 300, allocations);
+				uploads += patches.Sum(patch => patch.Uploads);
+				return (patches.Count, patches.Sum(patch => patch.NodeCount), timer.Elapsed.TotalMilliseconds / 300, allocations, uploads);
 			}
 			finally
 			{
