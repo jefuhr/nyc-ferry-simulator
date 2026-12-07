@@ -20,7 +20,9 @@ namespace FerrySim.HarborWater
 		private double[] _weights;
 		private double[] _levels;
 		private Vector3[] _vertices;
+		private static readonly Unity.Profiling.ProfilerMarker UpdateMarker = new Unity.Profiling.ProfilerMarker("FerrySim.HarborWater.PatchUpdate");
 		private Mesh _mesh;
+		private bool _updated;
 		private bool[] _covered;
 		private MaterialPropertyBlock _block;
 		private int _firstNorth, _firstEast, _rows, _columns;
@@ -160,6 +162,7 @@ namespace FerrySim.HarborWater
 				name = "Harbor water 100 m lattice"
 			};
 			_mesh.MarkDynamic();
+			_updated = false;
 			UpdateWater(0);
 			_mesh.SetNormals(normals);
 			_mesh.SetTriangles(triangles, 0);
@@ -205,7 +208,10 @@ namespace FerrySim.HarborWater
 			return HarborWaterService.SameDomain(_service.Environment.Pack.WaterLevelBlend, service.Environment.Pack.WaterLevelBlend);
 		}
 
-		/// <summary>Updates baked vertices and submits them without per-frame allocations or geodesy.</summary>
+		/// <summary>
+		/// Updates baked vertices and submits them without per-frame allocations or geodesy. With the benchmark's
+		/// <see cref="WaterDiagnostics.Pieces.PatchTide"/> switch off, a patch that has been drawn once holds its heights.
+		/// </summary>
 		public void UpdateWater(double time)
 		{
 			if (_service == null || _mesh == null)
@@ -213,9 +219,18 @@ namespace FerrySim.HarborWater
 				return;
 			}
 
-			_service.SampleGaugeLevels(time, _levels);
-			_service.UpdateNodes(_nodes, _weights, _levels, _vertices);
-			_mesh.SetVertices(_vertices);
+			if (_updated && WaterDiagnostics.IsOff(WaterDiagnostics.Pieces.PatchTide))
+			{
+				return;
+			}
+
+			using (UpdateMarker.Auto())
+			{
+				_service.SampleGaugeLevels(time, _levels);
+				_service.UpdateNodes(_nodes, _weights, _levels, _vertices);
+				_mesh.SetVertices(_vertices);
+				_updated = true;
+			}
 		}
 
 		private void LateUpdate()

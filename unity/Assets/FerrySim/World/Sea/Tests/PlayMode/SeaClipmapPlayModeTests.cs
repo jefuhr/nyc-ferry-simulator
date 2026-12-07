@@ -50,6 +50,7 @@ namespace FerrySim.World.Sea.Tests
 		[TearDown]
 		public void TearDown()
 		{
+			WaterDiagnostics.Off = WaterDiagnostics.Pieces.None;
 			UnityEngine.Object.Destroy(_root);
 			SeaWakeHook.Clear();
 			SeaShaderState.UploadOff();
@@ -339,6 +340,32 @@ namespace FerrySim.World.Sea.Tests
 			_clipmap.ClearOwnShip();
 			yield return null;
 			Assert.That(_clipmap.ShipPatchDrawing, Is.False);
+		}
+
+		[UnityTest]
+		public IEnumerator DiagnosticSwitches_TakeOutTheClipmapOrTheShipPatch_OnlyWhenTheBenchmarkAsks()
+		{
+			_clipmap.Source = new SyntheticSea { Time = 600 };
+			const double shipNorth = CameraNorth + 41.3, shipEast = CameraEast - 17.8;
+			WaterDiagnostics.Off = WaterDiagnostics.Pieces.ShipPatch;
+			_clipmap.UpdateSea(CameraNorth, CameraEast, true, shipNorth, shipEast);
+			Assert.That(_clipmap.Drawing, Is.True);
+			Assert.That(_clipmap.ShipPatchDrawing, Is.False, "ship-patch off: the clipmap draws under the hull");
+			Assert.That(_clipmap.ShipPatchRenderer.enabled, Is.False);
+			Assert.That(Shader.GetGlobalVector(SeaShaderState.PatchShapeId), Is.EqualTo(Vector4.zero));
+
+			WaterDiagnostics.Off = WaterDiagnostics.Pieces.Clipmap;
+			_clipmap.UpdateSea(CameraNorth, CameraEast, true, shipNorth, shipEast);
+			Assert.That(_clipmap.Drawing, Is.False, "clipmap off: the patches draw as without a sea");
+			Assert.That(_clipmap.ShipPatchDrawing, Is.False);
+			Assert.That(_clipmap.GetComponent<MeshRenderer>().enabled, Is.False);
+			Assert.That(Shader.GetGlobalVector(SeaShaderState.ClipId).y, Is.Zero, "the patches' clip is off");
+
+			WaterDiagnostics.Off = WaterDiagnostics.Pieces.None;
+			_clipmap.UpdateSea(CameraNorth, CameraEast, true, shipNorth, shipEast);
+			Assert.That(_clipmap.Drawing, Is.True);
+			Assert.That(_clipmap.ShipPatchDrawing, Is.True);
+			yield return null;
 		}
 
 		[UnityTest]

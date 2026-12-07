@@ -119,5 +119,41 @@ namespace FerrySim.HarborWater.Tests
 
 			yield return null;
 		}
+
+		[UnityTest]
+		public IEnumerator PatchTideSwitch_HoldsTheBakedHeights_OnlyWhenTheBenchmarkAsks()
+		{
+			// Diagnostic only: with patch-tide off the patches skip their per-frame vertex update, so its cost can be measured.
+			var service = Synthetic();
+			var root = new GameObject("water-playmode-diagnostics");
+			var geo = root.AddComponent<CesiumGeoreference>();
+			var origin = LocalTangentPlane.World.ToGeodetic(200, 200);
+			geo.SetOriginLongitudeLatitudeHeight(origin.LongitudeDegrees, origin.LatitudeDegrees, -32);
+			try
+			{
+				var child = new GameObject("water-patch");
+				child.transform.SetParent(root.transform, false);
+				var patch = child.AddComponent<HarborWaterPatch>();
+				patch.Configure(service, 0, 0, 2, 2, null);
+				var configured = patch.Mesh.vertices;
+				patch.UpdateWater(3600);
+				var tide = patch.Mesh.vertices;
+				Assert.That(Vector3.Distance(tide[0], configured[0]), Is.GreaterThan(0.1f), "the tide moves the water by default");
+
+				WaterDiagnostics.Off = WaterDiagnostics.Pieces.PatchTide;
+				patch.UpdateWater(0);
+				Assert.That(patch.Mesh.vertices, Is.EqualTo(tide), "held while switched off");
+				WaterDiagnostics.Off = WaterDiagnostics.Pieces.None;
+				patch.UpdateWater(0);
+				Assert.That(Vector3.Distance(patch.Mesh.vertices[0], configured[0]), Is.LessThan(1e-4f));
+			}
+			finally
+			{
+				WaterDiagnostics.Off = WaterDiagnostics.Pieces.None;
+				UnityEngine.Object.Destroy(root);
+			}
+
+			yield return null;
+		}
 	}
 }

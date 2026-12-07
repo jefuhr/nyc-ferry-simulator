@@ -45,6 +45,7 @@ namespace FerrySim.World.Sea
 		private readonly SeaComponentTable _table = new SeaComponentTable();
 		private readonly SeaDetailFrame _detail = new SeaDetailFrame();
 		private readonly SeaShaderState _state = new SeaShaderState();
+		private static readonly Unity.Profiling.ProfilerMarker UpdateMarker = new Unity.Profiling.ProfilerMarker("FerrySim.Sea.Clipmap");
 		private readonly Stopwatch _watch = new Stopwatch();
 		private readonly double[] _stillDatum = new double[SeaShaderState.StillGridSize * SeaShaderState.StillGridSize];
 		private double[] _stillWeights = Array.Empty<double>();
@@ -145,6 +146,7 @@ namespace FerrySim.World.Sea
 			_anchor.adjustOrientationForGlobeWhenMoving = false;
 			_renderer = GetComponent<MeshRenderer>();
 			_renderer.sharedMaterial = material;
+			WaterDiagnostics.Apply(material);
 			_renderer.shadowCastingMode = ShadowCastingMode.Off;
 			_renderer.receiveShadows = false;
 			_renderer.lightProbeUsage = LightProbeUsage.Off;
@@ -187,6 +189,7 @@ namespace FerrySim.World.Sea
 			}
 
 			_watch.Restart();
+			using var marker = UpdateMarker.Auto();
 			var north = SeaClipmapLayout.Snap(cameraNorth);
 			var east = SeaClipmapLayout.Snap(cameraEast);
 			if (!_anchored || north != CenterNorth || east != CenterEast)
@@ -194,7 +197,8 @@ namespace FerrySim.World.Sea
 				Reanchor(north, east);
 			}
 
-			var source = Source;
+			// The benchmark's diagnostic switch takes the clipmap out as if there were no sea.
+			var source = WaterDiagnostics.IsOff(WaterDiagnostics.Pieces.Clipmap) ? null : Source;
 			if (source != null)
 			{
 				source.Fill(CenterNorth, CenterEast, _table);
@@ -213,7 +217,7 @@ namespace FerrySim.World.Sea
 				_state.PackWind(_table, _detail);
 				UpdateStillWater(_table.Time);
 				_state.Clip = new Vector4((float)SeaClipmapLayout.HalfSize, 1f, 0f, 0f);
-				PlaceShipPatch(ownShip, shipNorth, shipEast);
+				PlaceShipPatch(ownShip && !WaterDiagnostics.IsOff(WaterDiagnostics.Pieces.ShipPatch), shipNorth, shipEast);
 				_state.Upload();
 				SeaWakeHook.Upload(CenterNorth, CenterEast);
 				WaterRendererFrame.SetSimulationTime(_table.Time);

@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using CesiumForUnity;
 using FerrySim.Core.Sea;
+using FerrySim.HarborWater;
 using FerrySim.Sim;
 using Unity.Mathematics;
 using UnityEngine;
@@ -93,6 +94,7 @@ namespace FerrySim.World.Sea
 		private readonly WakeSources _sources = new WakeSources();
 		private readonly Vector3[] _vertices = new Vector3[WakeSources.MaxPieces * 4];
 		private readonly Vector2[] _windows = new Vector2[WakeSources.MaxPieces * 4];
+		private static readonly Unity.Profiling.ProfilerMarker RenderMarker = new Unity.Profiling.ProfilerMarker("FerrySim.Sea.Wake");
 		private readonly Stopwatch _watch = new Stopwatch();
 		private RenderTexture _target;
 		private Material _material;
@@ -165,6 +167,22 @@ namespace FerrySim.World.Sea
 		public void Render(double time, bool ownValid, double ownNorth, double ownEast, double ownSpeed, double cameraNorth, double cameraEast)
 		{
 			_watch.Restart();
+			using var marker = RenderMarker.Auto();
+			if (WaterDiagnostics.IsOff(WaterDiagnostics.Pieces.Wake))
+			{
+				// Benchmark diagnostic only: no sources and no target, so the wakes' whole cost is out of the frame.
+				Drawing = false;
+				if (_hooked)
+				{
+					SeaWakeHook.Clear();
+					_hooked = false;
+				}
+
+				_watch.Stop();
+				LastMilliseconds = _watch.Elapsed.TotalMilliseconds;
+				return;
+			}
+
 			EnsureResources();
 			CenterNorth = Math.Round(cameraNorth / Texel) * Texel;
 			CenterEast = Math.Round(cameraEast / Texel) * Texel;
