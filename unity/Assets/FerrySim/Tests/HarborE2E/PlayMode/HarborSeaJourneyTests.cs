@@ -249,6 +249,167 @@ namespace FerrySim.HarborE2E.Tests
 			TestContext.WriteLine(output);
 		}
 
+		[UnityTest, Category("HarborRealData")]
+		public IEnumerator OwnShipPatch_FollowsTheDrawnHull_LiveInBothViews_AfterTheRunEnds_AndInAReplay()
+		{
+			// The real scene, runner and sea view on the verified fixture sea: the own-ship patch is drawn under the hull's
+			// reference point (centre within the snap of a quarter metre) in the wheelhouse and chase views, its drawn waves at
+			// the k-class waterline's corners stay within 2 cm of the core's wind sea (CPU mirror of the uploaded state),
+			// it stays at the last pose after the run ends, and it follows the replayed hull. No run, no patch.
+			var repo = SimPaths.RepoRoot;
+			var root = Path.Combine(repo, "data/processed");
+			var originalRuntime = Path.Combine(root, "harbor/runtime");
+			if (!Directory.Exists(originalRuntime)) Assert.Ignore("The harbor runtime is not copied.");
+#if UNITY_EDITOR
+			yield return EditorSceneManager.LoadSceneAsyncInPlayMode(ScenePath, new LoadSceneParameters(LoadSceneMode.Additive));
+#else
+			Assert.Fail("This test loads the checked-in editor scene.");
+			yield break;
+#endif
+			yield return null;
+			_bootstrap = Object.FindFirstObjectByType<HarborBootstrap>();
+			Assert.That(_bootstrap, Is.Not.Null);
+			Assert.That(_bootstrap.Problem, Is.Null);
+			var services = (HarborIntegrationServices)_bootstrap.Services;
+			Assert.That(services.SeaView, Is.Null, "no run, no sea view");
+			Assert.That(Shader.GetGlobalVector(SeaShaderState.PatchShapeId), Is.EqualTo(Vector4.zero), "no run, no own-ship patch");
+			_timeScale = Time.timeScale;
+			Time.timeScale = 0;
+			var runner = _bootstrap.Runner;
+			var geometry = runner.WorldGeometry;
+			var output = Path.Combine(repo, "artifacts/sea-ship-patch/e2e", Guid.NewGuid().ToString("N"));
+			var fixtureRoot = Path.Combine(output, "fixture");
+			var runtimeFolder = Path.Combine(fixtureRoot, "harbor/runtime");
+			Directory.CreateDirectory(runtimeFolder);
+			foreach (var file in Directory.GetFiles(originalRuntime))
+				File.Copy(file, Path.Combine(runtimeFolder, Path.GetFileName(file)));
+			WriteSea(fixtureRoot, services.Pack, repo);
+			var pack = runner.EnvironmentPacks.LoadHarborDay("harbor/" + Day);
+			var packs = new EnvironmentPacks(root);
+			packs.BindHarborRuntime(runtimeFolder, services.Pack, geometry);
+			runner.EnvironmentPacks = packs;
+			runner.RecordingDirectory = Path.Combine(output, "recording");
+			runner.RecordRuns = true;
+			runner.MaxStepsPerFrame = 100;
+			var geo = LocalTangentPlane.World.ToGeodetic(North, East);
+			var settings = new ScenarioSettings
+			{
+				name = "own-ship patch, fixture sea",
+				startLatitude = geo.LatitudeDegrees, startLongitude = geo.LongitudeDegrees,
+				startHeadingDegrees = 0, startSpeedKnots = 8,
+				scenarioStartUtc = EnvironmentPacks.Iso(pack.EpochUtc.AddHours(12)),
+				environment = new ScenarioEnvironment { pack = "harbor/" + Day },
+				traffic = new ScenarioTraffic()
+			};
+			runner.InitializeHarbor(settings, runtimeFolder, (json, path) => geometry, new Script());
+			runner.Pause();
+			var readyDeadline = Time.realtimeSinceStartupAsDouble + 90;
+			while (_bootstrap.ViewState != HarborViewState.Ready)
+			{
+				Assert.That(_bootstrap.Problem, Is.Null);
+				Assert.That(Time.realtimeSinceStartupAsDouble, Is.LessThan(readyDeadline));
+				yield return null;
+			}
+
+			runner.Pause();
+			Assert.That(services.SeaView, Is.Not.Null);
+			var worst = 0.0;
+			var checks = 0;
+			void Check(string phase)
+			{
+				var view = services.SeaView;
+				view.UpdateFrame();
+				var clip = view.Clipmap;
+				Assert.That(clip.Drawing, Is.True, phase);
+				Assert.That(clip.ShipPatchDrawing && clip.ShipPatchRenderer.enabled, Is.True, phase + ": the own-ship patch draws");
+				var pose = runner.RenderPose;
+				var ship = new Vector2((float)(pose.East - clip.CenterEast), (float)(pose.North - clip.CenterNorth));
+				var local = Local(clip.State.ClipInverse, ship);
+				Assert.That(Mathf.Abs(clip.ShipPatchCentre.x - local.x), Is.LessThanOrEqualTo(SeaShipPatch.Spacing / 2 + 1e-3f), phase);
+				Assert.That(Mathf.Abs(clip.ShipPatchCentre.y - local.y), Is.LessThanOrEqualTo(SeaShipPatch.Spacing / 2 + 1e-3f), phase);
+				var particulars = runner.Parameters.Particulars;
+				var forward = new Vector2((float)Math.Sin(pose.Heading), (float)Math.Cos(pose.Heading));
+				var starboard = new Vector2(forward.y, -forward.x);
+				foreach (var sx in new[] { -0.5f, 0f, 0.5f })
+				foreach (var sy in new[] { -0.5f, 0.5f })
+				{
+					var point = ship + forward * (float)(sx * particulars.LengthWaterline.Value) + starboard * (float)(sy * particulars.Beam.Value);
+					var drawn = PatchDrawn(clip, ship, Local(clip.State.ClipInverse, point));
+					var core = runner.RunEnvironment.ObserverWindSea.Elevation(clip.CenterNorth + point.y, clip.CenterEast + point.x, runner.RenderTime);
+					worst = Math.Max(worst, Math.Abs(drawn - core));
+					checks++;
+				}
+			}
+
+			foreach (var mode in new[] { CameraRig.Mode.Wheelhouse, CameraRig.Mode.Chase })
+			{
+				_bootstrap.CameraRig.CurrentMode = mode;
+				for (var frame = 0; frame < 20; frame++)
+				{
+					runner.Resume();
+					runner.AdvanceFrame(.5);
+					runner.ApplyRenderPose();
+					runner.Pause();
+					yield return null;
+					Check("live, " + mode);
+				}
+
+				Capture(_bootstrap.CameraRig.GetComponent<Camera>(), Path.Combine(output, "live-" + mode.ToString().ToLowerInvariant() + ".png"));
+			}
+
+			runner.EndRun();
+			Assert.That(runner.RecordingError, Is.Null);
+			yield return null;
+			Check("after the run ends");
+			var recording = runner.LastRecordingPath;
+			runner.RecordRuns = false;
+			runner.InitializeReplay(RecordedRun.Load(recording));
+			Assert.That(runner.IsReplaying, Is.True);
+			Assert.That(services.SeaView, Is.Not.Null, "the replay has its sea view");
+			var start = runner.RenderPose;
+			for (var frame = 0; frame < 20; frame++)
+			{
+				runner.Resume();
+				runner.AdvanceFrame(.5);
+				runner.ApplyRenderPose();
+				runner.Pause();
+				yield return null;
+				Check("replay");
+			}
+
+			var moved = Math.Sqrt(Math.Pow(runner.RenderPose.North - start.North, 2) + Math.Pow(runner.RenderPose.East - start.East, 2));
+			Assert.That(moved, Is.GreaterThan(20), "the replayed hull moved and the patch followed it");
+			var line = string.Format(CultureInfo.InvariantCulture, "Own-ship patch at the waterline corners and midships, {0} checks: worst drawn - core {1:F2} cm", checks, worst * 100);
+			TestContext.WriteLine(line);
+			File.WriteAllText(Path.Combine(output, "ship-patch.txt"), line + "\n");
+			Assert.That(worst, Is.LessThan(0.02));
+			TestContext.WriteLine(output);
+		}
+
+		private static Vector2 Local(Vector4 inverse, Vector2 rel) =>
+			new Vector2(inverse.x * rel.x + inverse.y * rel.y, inverse.z * rel.x + inverse.w * rel.y);
+
+		/// <summary>The own-ship patch's drawn waves at a clipmap object-space point: its vertices' (mirror), linear in the triangle.</summary>
+		private static double PatchDrawn(SeaClipmap clip, Vector2 ship, Vector2 local)
+		{
+			var offset = local - clip.ShipPatchCentre;
+			var gx = (offset.x + SeaShipPatch.HalfSize) / SeaShipPatch.Spacing;
+			var gz = (offset.y + SeaShipPatch.HalfSize) / SeaShipPatch.Spacing;
+			var i = Mathf.FloorToInt(gx);
+			var j = Mathf.FloorToInt(gz);
+			float Vertex(int di, int dj)
+			{
+				var at = clip.ShipPatchCentre + new Vector2(-SeaShipPatch.HalfSize + (i + di) * SeaShipPatch.Spacing, -SeaShipPatch.HalfSize + (j + dj) * SeaShipPatch.Spacing);
+				Assert.That(SeaSurfaceEvaluator.PatchVertexWave(clip.State, clip.Frame.Axes, ship, at, out var height, out _), Is.True);
+				return height;
+			}
+
+			var fx = gx - i;
+			var fz = gz - j;
+			float sw = Vertex(0, 0), se = Vertex(1, 0), nw = Vertex(0, 1), ne = Vertex(1, 1);
+			return fz >= fx ? sw + fz * (nw - sw) + fx * (ne - nw) : sw + fx * (se - sw) + fz * (ne - se);
+		}
+
 		private sealed class Script : IControlInputSource
 		{
 			public ControlInputs ControlsForStep(long step) => new ControlInputs(.2, .2, step < 3000 ? .015 : -.015);

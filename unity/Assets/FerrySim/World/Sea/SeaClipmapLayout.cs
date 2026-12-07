@@ -28,10 +28,10 @@ namespace FerrySim.World.Sea
 		public const double FadeEnd = 560.0;
 
 		/// <summary>Vertex spacing of each ring, metres, finest first.</summary>
-		public static readonly int[] RingSpacing = { 1, 2, 4, 8 };
+		public static readonly float[] RingSpacing = { 1f, 2f, 4f, 8f };
 
 		/// <summary>Outer half size of each ring, metres.</summary>
-		public static readonly int[] RingOuterHalf = { 32, 96, 224, 576 };
+		public static readonly float[] RingOuterHalf = { 32f, 96f, 224f, 576f };
 
 		// WGS84 radii of curvature at the harbor's latitude (about 40.6 N): the curvature drop differs from these by
 		// well under a millimetre anywhere in the harbor, and the frame's small rotation does not matter at this size.
@@ -46,32 +46,34 @@ namespace FerrySim.World.Sea
 			east * east / (2.0 * PrimeVerticalRadius) + north * north / (2.0 * MeridianRadius);
 
 		/// <summary>Number of distinct vertices a ring adds (its own lattice points not already in a finer ring).</summary>
-		public static int RingVertexCount(int ring)
+		public static int RingVertexCount(int ring) => RingVertexCount(RingSpacing, RingOuterHalf, ring);
+
+		/// <summary>Total vertices of the mesh.</summary>
+		public static int VertexCount => VertexCountOf(RingSpacing, RingOuterHalf);
+
+		/// <summary>Distinct vertices a ring of a layout adds.</summary>
+		public static int RingVertexCount(float[] spacing, float[] outerHalf, int ring)
 		{
-			var spacing = RingSpacing[ring];
-			var outer = 2 * RingOuterHalf[ring] / spacing + 1;
+			var outer = (int)Math.Round(2 * outerHalf[ring] / spacing[ring]) + 1;
 			if (ring == 0)
 			{
 				return outer * outer;
 			}
 
-			var inner = 2 * RingOuterHalf[ring - 1] / spacing + 1;
+			var inner = (int)Math.Round(2 * outerHalf[ring - 1] / spacing[ring]) + 1;
 			return outer * outer - inner * inner;
 		}
 
-		/// <summary>Total vertices of the mesh.</summary>
-		public static int VertexCount
+		/// <summary>Total vertices of a layout.</summary>
+		public static int VertexCountOf(float[] spacing, float[] outerHalf)
 		{
-			get
+			var total = 0;
+			for (var ring = 0; ring < spacing.Length; ring++)
 			{
-				var total = 0;
-				for (var ring = 0; ring < RingSpacing.Length; ring++)
-				{
-					total += RingVertexCount(ring);
-				}
-
-				return total;
+				total += RingVertexCount(spacing, outerHalf, ring);
 			}
+
+			return total;
 		}
 
 		/// <summary>The ring a point at Chebyshev distance <paramref name="chebyshev"/> from the centre belongs to (a boundary belongs to the finer ring).</summary>
@@ -96,9 +98,30 @@ namespace FerrySim.World.Sea
 		public static float FilterSpacing(float chebyshev) => chebyshev <= 32f ? Mathf.Clamp(chebyshev / 16f, 1f, 2f) : Mathf.Min(1f + chebyshev / 32f, 8f);
 
 		/// <summary>Builds the mesh arrays: positions (x east, y curvature drop, z north) and clockwise triangles.</summary>
-		public static void Build(out Vector3[] vertices, out int[] triangles)
+		public static void Build(out Vector3[] vertices, out int[] triangles) => Build(RingSpacing, RingOuterHalf, out vertices, out triangles);
+
+		/// <summary>
+		/// Builds the mesh of a layout: rings of the given spacing out to the given half sizes, metres, finest first. Every
+		/// spacing and half size must be a whole multiple of the finest spacing, each spacing twice the one before.
+		/// </summary>
+		public static void Build(float[] ringSpacing, float[] ringOuterHalf, out Vector3[] vertices, out int[] triangles)
 		{
-			var half = RingOuterHalf[RingOuterHalf.Length - 1];
+			// Work on the lattice of the finest spacing, in whole units of it, and scale at the end.
+			var unit = ringSpacing[0];
+			var spacingUnits = new int[ringSpacing.Length];
+			var halfUnits = new int[ringSpacing.Length];
+			for (var r = 0; r < ringSpacing.Length; r++)
+			{
+				spacingUnits[r] = (int)Math.Round(ringSpacing[r] / unit);
+				halfUnits[r] = (int)Math.Round(ringOuterHalf[r] / unit);
+				if (Math.Abs(spacingUnits[r] * unit - ringSpacing[r]) > 1e-6 || Math.Abs(halfUnits[r] * unit - ringOuterHalf[r]) > 1e-6 || halfUnits[r] % spacingUnits[r] != 0 ||
+					(r > 0 && (spacingUnits[r] != 2 * spacingUnits[r - 1] || halfUnits[r - 1] % spacingUnits[r] != 0)))
+				{
+					throw new ArgumentException("Clipmap rings must sit on the finest lattice, each twice as coarse as the one inside it.");
+				}
+			}
+
+			var half = halfUnits[halfUnits.Length - 1];
 			var side = 2 * half + 1;
 			var map = new int[side * side];
 			for (var i = 0; i < map.Length; i++)
@@ -106,12 +129,12 @@ namespace FerrySim.World.Sea
 				map[i] = -1;
 			}
 
-			var positions = new List<Vector3>(VertexCount);
-			for (var ring = 0; ring < RingSpacing.Length; ring++)
+			var positions = new List<Vector3>(VertexCountOf(ringSpacing, ringOuterHalf));
+			for (var ring = 0; ring < spacingUnits.Length; ring++)
 			{
-				var spacing = RingSpacing[ring];
-				var outer = RingOuterHalf[ring];
-				var inner = ring == 0 ? -1 : RingOuterHalf[ring - 1];
+				var spacing = spacingUnits[ring];
+				var outer = halfUnits[ring];
+				var inner = ring == 0 ? -1 : halfUnits[ring - 1];
 				for (var z = -outer; z <= outer; z += spacing)
 				{
 					for (var x = -outer; x <= outer; x += spacing)
@@ -122,7 +145,7 @@ namespace FerrySim.World.Sea
 						}
 
 						map[(z + half) * side + x + half] = positions.Count;
-						positions.Add(new Vector3(x, (float)-CurvatureDrop(x, z), z));
+						positions.Add(new Vector3(x * unit, (float)-CurvatureDrop(x * unit, z * unit), z * unit));
 					}
 				}
 			}
@@ -131,11 +154,11 @@ namespace FerrySim.World.Sea
 
 			var indices = new List<int>(positions.Count * 6);
 			var polygon = new int[8];
-			for (var ring = 0; ring < RingSpacing.Length; ring++)
+			for (var ring = 0; ring < spacingUnits.Length; ring++)
 			{
-				var spacing = RingSpacing[ring];
-				var outer = RingOuterHalf[ring];
-				var inner = ring == 0 ? int.MinValue : RingOuterHalf[ring - 1];
+				var spacing = spacingUnits[ring];
+				var outer = halfUnits[ring];
+				var inner = ring == 0 ? int.MinValue : halfUnits[ring - 1];
 				for (var z = -outer; z < outer; z += spacing)
 				{
 					for (var x = -outer; x < outer; x += spacing)

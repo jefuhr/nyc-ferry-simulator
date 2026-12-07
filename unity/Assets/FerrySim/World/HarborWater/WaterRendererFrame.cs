@@ -134,14 +134,20 @@ namespace FerrySim.HarborWater
 		/// renderer is a far-field patch that hides inside the sea clipmap's square. <paramref name="clipmap"/>: the renderer
 		/// is the sea clipmap. Both use simulation time.
 		/// </summary>
-		public void Apply(Renderer renderer, MaterialPropertyBlock block, bool clipUnderSea, bool clipmap)
+		public void Apply(Renderer renderer, MaterialPropertyBlock block, bool clipUnderSea, bool clipmap) => Apply(renderer, block, clipUnderSea, clipmap, false);
+
+		/// <summary>
+		/// As <see cref="Apply(Renderer, MaterialPropertyBlock, bool, bool)"/>; <paramref name="shipPatch"/>: the renderer
+		/// is the sea's own-ship patch, drawn in the clipmap's object space (it is also a clipmap renderer).
+		/// </summary>
+		public void Apply(Renderer renderer, MaterialPropertyBlock block, bool clipUnderSea, bool clipmap, bool shipPatch)
 		{
 			Split(OriginEast, out var eastHi, out var eastLo);
 			Split(OriginNorth, out var northHi, out var northLo);
 			block.SetVector(OriginHiId, new Vector4(eastHi, northHi, 0f, 0f));
 			block.SetVector(OriginLoId, new Vector4(eastLo, northLo, 0f, 0f));
 			block.SetVector(AxesId, Axes);
-			block.SetVector(FlagsId, new Vector4(1f, clipUnderSea ? 1f : 0f, clipmap ? 1f : 0f, 0f));
+			block.SetVector(FlagsId, new Vector4(1f, clipUnderSea ? 1f : 0f, clipmap || shipPatch ? 1f : 0f, shipPatch ? 1f : 0f));
 			renderer.SetPropertyBlock(block);
 		}
 

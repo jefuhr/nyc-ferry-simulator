@@ -42,8 +42,10 @@ namespace FerrySim.World.Sea.Tests
 		}
 
 		[Test]
-		public void Mirror_StaysWithinTwoCentimetresOfTheSyntheticSea_IncludingInterpolationAndTheEpochBlend()
+		public void UnfilteredSum_StaysWithinTwoCentimetresOfTheSyntheticSea_IncludingInterpolationAndTheEpochBlend()
 		{
+			// The packed components summed at a point with no level-of-detail filter: what the own-ship patch evaluates at
+			// its vertices. The clipmap filters with distance and claims no such parity (SeaDrawnParityTests).
 			var sea = new SyntheticSea();
 			var table = new SeaComponentTable();
 			var state = new SeaShaderState();
@@ -73,8 +75,9 @@ namespace FerrySim.World.Sea.Tests
 		}
 
 		[Test]
-		public void Mirror_StaysWithinTwoCentimetresOfTheCoreWindSea_WithSpatiallyVaryingAmplitude()
+		public void UnfilteredSum_StaysWithinTwoCentimetresOfTheCoreWindSea_WithSpatiallyVaryingAmplitude()
 		{
+			// No level-of-detail filter, as the own-ship patch evaluates; the drawn clipmap is judged in SeaDrawnParityTests.
 			// The core sea lattice covers the whole near field; fetch, exposure and depth change at every node.
 			var core = SeaFixtures.CoreSea(AnchorNorth - 2000, AnchorEast - 2000, 16, 11, out _);
 			var time = 3456.7;

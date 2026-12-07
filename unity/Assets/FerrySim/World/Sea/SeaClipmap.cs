@@ -23,6 +23,12 @@ namespace FerrySim.World.Sea
 	/// <see cref="SeaWakeHook"/> still draws: the still water plus the wake. With no source (no clock for the tide), or a
 	/// calm sea and no wake, the clipmap hides itself and the patches draw everything exactly as before.
 	/// </para>
+	/// <para>
+	/// Given the own ship's drawn position (<see cref="UpdateSea(double, double, bool, double, double)"/>), a child
+	/// renderer draws the own-ship patch (<see cref="SeaShipPatch"/>) in the clipmap's object space with the same
+	/// material: the water within 2 cm of the core around the hull. Inside its seam the clipmap's fragments give way to
+	/// it. Without an own ship (the slice, a free camera with no hull, before a run starts) there is no patch.
+	/// </para>
 	/// Nothing here allocates per frame. Never supplies depth or contact geometry.
 	/// </summary>
 	[DisallowMultipleComponent]
@@ -31,6 +37,8 @@ namespace FerrySim.World.Sea
 	{
 		private static Vector3[] _layoutVertices;
 		private static int[] _layoutTriangles;
+		private static Vector3[] _patchVertices;
+		private static int[] _patchTriangles;
 
 		[SerializeField] private Camera viewCamera;
 
@@ -47,7 +55,10 @@ namespace FerrySim.World.Sea
 		private CesiumGlobeAnchor _anchor;
 		private MeshRenderer _renderer;
 		private MaterialPropertyBlock _block;
+		private MaterialPropertyBlock _patchBlock;
+		private MeshRenderer _patchRenderer;
 		private Mesh _mesh;
+		private Mesh _patchMesh;
 		private bool _anchored;
 		private long _stillRow = long.MinValue;
 		private long _stillColumn = long.MinValue;
@@ -55,6 +66,16 @@ namespace FerrySim.World.Sea
 
 		/// <summary>The source of the sea; null draws nothing (the patches stay as they were).</summary>
 		public ISeaComponentSource Source { get; set; }
+
+		/// <summary>
+		/// The own ship's drawn reference point (world north/east) that <c>LateUpdate</c> passes to
+		/// <see cref="UpdateSea(double, double, bool, double, double)"/>; see <see cref="SetOwnShip"/>.
+		/// </summary>
+		public bool HasOwnShip { get; private set; }
+
+		public double OwnShipNorth { get; private set; }
+
+		public double OwnShipEast { get; private set; }
 
 		/// <summary>Whether <c>LateUpdate</c> follows the view camera. Tests turn it off and call <see cref="UpdateSea"/> directly.</summary>
 		public bool FollowsCamera { get; set; } = true;
@@ -82,6 +103,18 @@ namespace FerrySim.World.Sea
 		public SeaShaderState State => _state;
 
 		public Mesh Mesh => _mesh;
+
+		/// <summary>The own-ship patch's mesh (<see cref="SeaShipPatch.BuildDrawn"/>), drawn moved to <see cref="ShipPatchCentre"/>.</summary>
+		public Mesh ShipPatchMesh => _patchMesh;
+
+		/// <summary>The own-ship patch's renderer, a child of the clipmap; enabled while <see cref="ShipPatchDrawing"/>.</summary>
+		public MeshRenderer ShipPatchRenderer => _patchRenderer;
+
+		/// <summary>True when the last update drew the own-ship patch.</summary>
+		public bool ShipPatchDrawing { get; private set; }
+
+		/// <summary>The own-ship patch's centre in the clipmap's object space (x east, y north), on its half-metre lattice.</summary>
+		public Vector2 ShipPatchCentre { get; private set; }
 
 		/// <summary>True when the last update drew waves (a source with at least one component).</summary>
 		public bool Drawing { get; private set; }
@@ -123,20 +156,30 @@ namespace FerrySim.World.Sea
 				BuildMesh();
 			}
 
+			ConfigureShipPatch(material);
+
 			_levels = new double[water.GaugeCount];
 			_stillWeights = new double[_stillDatum.Length * water.GaugeCount];
 			_stillRow = long.MinValue;
 			_stillColumn = long.MinValue;
 			_anchored = false;
 			Drawing = false;
+			ShipPatchDrawing = false;
 			_renderer.enabled = false;
+			_patchRenderer.enabled = false;
 		}
 
 		/// <summary>
-		/// Moves the clipmap to a camera position (world north/east) and refreshes the sea for this frame. Normally called
-		/// from <c>LateUpdate</c> with the view camera's position.
+		/// Moves the clipmap to a camera position (world north/east) and refreshes the sea for this frame, with no own-ship
+		/// patch. Normally called from <c>LateUpdate</c> with the view camera's position.
 		/// </summary>
-		public void UpdateSea(double cameraNorth, double cameraEast)
+		public void UpdateSea(double cameraNorth, double cameraEast) => UpdateSea(cameraNorth, cameraEast, false, 0, 0);
+
+		/// <summary>
+		/// As <see cref="UpdateSea(double, double)"/>, and, when <paramref name="ownShip"/>, draws the own-ship patch around
+		/// the hull's drawn reference point (world north/east): pass it whenever an own hull is drawn, live or replayed.
+		/// </summary>
+		public void UpdateSea(double cameraNorth, double cameraEast, bool ownShip, double shipNorth, double shipEast)
 		{
 			if (_water == null)
 			{
@@ -170,16 +213,19 @@ namespace FerrySim.World.Sea
 				_state.PackWind(_table, _detail);
 				UpdateStillWater(_table.Time);
 				_state.Clip = new Vector4((float)SeaClipmapLayout.HalfSize, 1f, 0f, 0f);
+				PlaceShipPatch(ownShip, shipNorth, shipEast);
 				_state.Upload();
 				SeaWakeHook.Upload(CenterNorth, CenterEast);
 				WaterRendererFrame.SetSimulationTime(_table.Time);
 			}
 			else
 			{
+				ShipPatchDrawing = false;
 				SeaShaderState.UploadOff();
 			}
 
 			_renderer.enabled = Drawing;
+			_patchRenderer.enabled = ShipPatchDrawing;
 			_watch.Stop();
 			LastUpdateMilliseconds = _watch.Elapsed.TotalMilliseconds;
 		}
@@ -210,15 +256,32 @@ namespace FerrySim.World.Sea
 			var local = _georeference.transform.InverseTransformPoint(view.transform.position);
 			var ecef = _georeference.TransformUnityPositionToEarthCenteredEarthFixed((double3)(float3)local);
 			WorldNorthEast(ecef, out var north, out var east);
-			UpdateSea(north, east);
+			UpdateSea(north, east, HasOwnShip, OwnShipNorth, OwnShipEast);
 		}
+
+		/// <summary>Gives <c>LateUpdate</c> the own ship's drawn reference point (world north/east), so it draws the own-ship patch.</summary>
+		public void SetOwnShip(double north, double east)
+		{
+			HasOwnShip = true;
+			OwnShipNorth = north;
+			OwnShipEast = east;
+		}
+
+		/// <summary>No own ship for <c>LateUpdate</c>: no own-ship patch.</summary>
+		public void ClearOwnShip() => HasOwnShip = false;
 
 		private void OnDisable()
 		{
 			Drawing = false;
+			ShipPatchDrawing = false;
 			if (_renderer != null)
 			{
 				_renderer.enabled = false;
+			}
+
+			if (_patchRenderer != null)
+			{
+				_patchRenderer.enabled = false;
 			}
 
 			SeaShaderState.UploadOff();
@@ -226,15 +289,21 @@ namespace FerrySim.World.Sea
 
 		private void OnDestroy()
 		{
-			if (_mesh != null)
+			DestroySafely(_mesh);
+			DestroySafely(_patchMesh);
+		}
+
+		private static void DestroySafely(UnityEngine.Object target)
+		{
+			if (target != null)
 			{
 				if (Application.isPlaying)
 				{
-					Destroy(_mesh);
+					Destroy(target);
 				}
 				else
 				{
-					DestroyImmediate(_mesh);
+					DestroyImmediate(target);
 				}
 			}
 		}
@@ -261,6 +330,80 @@ namespace FerrySim.World.Sea
 			var half = (float)SeaClipmapLayout.HalfSize + 8f;
 			_mesh.bounds = new Bounds(new Vector3(0f, -20f, 0f), new Vector3(2f * half, 200f, 2f * half));
 			GetComponent<MeshFilter>().sharedMesh = _mesh;
+		}
+
+		private void ConfigureShipPatch(Material material)
+		{
+			if (_patchRenderer == null)
+			{
+				var host = new GameObject("Own-ship sea patch");
+				host.transform.SetParent(transform, false);
+				_patchRenderer = host.AddComponent<MeshRenderer>();
+				var filter = host.AddComponent<MeshFilter>();
+				if (_patchVertices == null)
+				{
+					SeaShipPatch.BuildDrawn(out _patchVertices, out _patchTriangles);
+				}
+
+				var normals = new Vector3[_patchVertices.Length];
+				for (var i = 0; i < normals.Length; i++)
+				{
+					normals[i] = Vector3.up;
+				}
+
+				_patchMesh = new Mesh { name = "Own-ship sea patch", indexFormat = _patchVertices.Length > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+				_patchMesh.SetVertices(_patchVertices);
+				_patchMesh.SetNormals(normals);
+				_patchMesh.SetTriangles(_patchTriangles, 0);
+
+				// The shader moves the grid to its centre anywhere the clipmap has full waves.
+				var half = (float)SeaClipmapLayout.FadeStart + 8f;
+				_patchMesh.bounds = new Bounds(new Vector3(0f, -20f, 0f), new Vector3(2f * half, 200f, 2f * half));
+				filter.sharedMesh = _patchMesh;
+			}
+
+			_patchRenderer.gameObject.layer = WorldLayers.Water;
+			_patchRenderer.sharedMaterial = material;
+			_patchRenderer.shadowCastingMode = ShadowCastingMode.Off;
+			_patchRenderer.receiveShadows = false;
+			_patchRenderer.lightProbeUsage = LightProbeUsage.Off;
+			_patchRenderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+			_patchBlock ??= new MaterialPropertyBlock();
+		}
+
+		/// <summary>
+		/// Places the own-ship patch for this frame: its centre on the half-metre lattice nearest the ship in the clipmap's
+		/// object space, and the ship's world offset from the anchor for the shader's blend and seam. No patch without a
+		/// ship, or where it would reach past the clipmap's full waves.
+		/// </summary>
+		private void PlaceShipPatch(bool ownShip, double shipNorth, double shipEast)
+		{
+			ShipPatchDrawing = false;
+			_state.PatchShape = Vector4.zero;
+			if (!ownShip || double.IsNaN(shipNorth + shipEast) || double.IsInfinity(shipNorth + shipEast))
+			{
+				return;
+			}
+
+			var relEast = shipEast - CenterEast;
+			var relNorth = shipNorth - CenterNorth;
+			if (Math.Abs(relEast) > SeaClipmapLayout.HalfSize || Math.Abs(relNorth) > SeaClipmapLayout.HalfSize)
+			{
+				return;
+			}
+
+			var inverse = _state.ClipInverse;
+			var local = new Vector2((float)(inverse.x * relEast + inverse.y * relNorth), (float)(inverse.z * relEast + inverse.w * relNorth));
+			var centre = SeaShipPatch.Centre(local);
+			if (!SeaShipPatch.Fits(centre))
+			{
+				return;
+			}
+
+			ShipPatchCentre = centre;
+			_state.Patch = new Vector4(centre.x, centre.y, (float)relEast, (float)relNorth);
+			_state.PatchShape = SeaShipPatch.Shape;
+			ShipPatchDrawing = true;
 		}
 
 		/// <summary>
@@ -302,6 +445,7 @@ namespace FerrySim.World.Sea
 			_state.ClipInverse = clipInverse;
 			_anchor.localToGlobeFixedMatrix = Anchor.LocalToEcef;
 			Frame.Apply(_renderer, _block, clipUnderSea: false, clipmap: true);
+			Frame.Apply(_patchRenderer, _patchBlock, clipUnderSea: false, clipmap: true, shipPatch: true);
 
 			UpdateCoverage(north, east);
 			PlaceStillGrid(north, east);

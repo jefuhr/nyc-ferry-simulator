@@ -43,6 +43,8 @@ namespace FerrySim.World.Sea
 		public static readonly int DetailId = Shader.PropertyToID("_FerrySimSeaDetail");
 		public static readonly int DetailStreakId = Shader.PropertyToID("_FerrySimSeaDetailStreak");
 		public static readonly int DelayId = Shader.PropertyToID("_FerrySimSeaDelay");
+		public static readonly int PatchId = Shader.PropertyToID("_FerrySimSeaPatch");
+		public static readonly int PatchShapeId = Shader.PropertyToID("_FerrySimSeaPatchShape");
 
 		private readonly SeaFoamCalibration _foam = new SeaFoamCalibration();
 
@@ -142,6 +144,12 @@ namespace FerrySim.World.Sea
 		/// <summary>(first cell east - anchor east, first cell north - anchor north, 1 / cell size, cells per side).</summary>
 		public Vector4 CoverageGrid;
 
+		/// <summary>The own-ship patch: xy its centre in the clipmap's object space, zw the ship's world (east, north) from the anchor.</summary>
+		public Vector4 Patch;
+
+		/// <summary>The own-ship patch's <see cref="SeaShipPatch.Shape"/>; zero when there is no patch.</summary>
+		public Vector4 PatchShape;
+
 		public int Count => (int)Params.x;
 
 		/// <summary>Packs a component table, with the anchor taken from the table.</summary>
@@ -212,6 +220,8 @@ namespace FerrySim.World.Sea
 			Array.Clear(Waves, 0, Waves.Length);
 			Params = new Vector4(0f, (float)SeaClipmapLayout.FadeStart, (float)SeaClipmapLayout.FadeEnd, 0f);
 			Clip = Vector4.zero;
+			Patch = Vector4.zero;
+			PatchShape = Vector4.zero;
 			Wind = Vector4.zero;
 			Foam = new Vector4((float)SeaWind.NoFoam, 0f, 0f, (float)SeaWind.NoFoam);
 			DetailStreak = Vector4.zero;
@@ -232,6 +242,8 @@ namespace FerrySim.World.Sea
 			Shader.SetGlobalVector(ClipInverseId, ClipInverse);
 			Shader.SetGlobalVector(StillGridId, StillGrid);
 			Shader.SetGlobalVector(CoverageGridId, CoverageGrid);
+			Shader.SetGlobalVector(PatchId, Patch);
+			Shader.SetGlobalVector(PatchShapeId, PatchShape);
 			Shader.SetGlobalVectorArray(DelayId, Delay);
 			Shader.SetGlobalVector(WindId, Wind);
 			Shader.SetGlobalVector(FoamId, Foam);
@@ -239,11 +251,12 @@ namespace FerrySim.World.Sea
 			Shader.SetGlobalVector(DetailStreakId, DetailStreak);
 		}
 
-		/// <summary>Turns the sea off in the shader globals without touching other state: no waves and no patch clipping.</summary>
+		/// <summary>Turns the sea off in the shader globals without touching other state: no waves, no patch clipping, no own-ship patch.</summary>
 		public static void UploadOff()
 		{
 			Shader.SetGlobalVector(ParamsId, new Vector4(0f, (float)SeaClipmapLayout.FadeStart, (float)SeaClipmapLayout.FadeEnd, 0f));
 			Shader.SetGlobalVector(ClipId, Vector4.zero);
+			Shader.SetGlobalVector(PatchShapeId, Vector4.zero);
 			Shader.SetGlobalVector(WindId, Vector4.zero);
 			Shader.SetGlobalVector(FoamId, new Vector4((float)SeaWind.NoFoam, 0f, 0f, (float)SeaWind.NoFoam));
 			Shader.SetGlobalVector(DetailStreakId, Vector4.zero);

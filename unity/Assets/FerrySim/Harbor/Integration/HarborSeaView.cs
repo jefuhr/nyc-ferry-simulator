@@ -60,7 +60,9 @@ namespace FerrySim.Harbor
 			var pose = _runner.RenderPose;
 			var time = _runner.RenderTime;
 			Wakes.Render(time, _runner.IsRunActive, pose.North, pose.East, _runner.Telemetry.SpeedOverGround, north, east);
-			Clipmap.UpdateSea(north, east);
+			// The own-ship patch follows the drawn hull whenever there is one: from the first run start, live or replayed,
+			// and at its last pose after a run ends.
+			Clipmap.UpdateSea(north, east, _runner.IsInitialized && _runner.RunId > 0, pose.North, pose.East);
 			WaterRendererFrame.SetSimulationTime(time);
 		}
 
