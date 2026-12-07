@@ -38,13 +38,14 @@
       "required_spans": [],
       "rationale": "Estimated simulation test route only, not navigation advice. Deep-water candidate legs from harbor_transit.plan on adopted floor A, independently corridor-checked. West Roosevelt Island channel for East River journeys; St. George holds off the crew-refused face.",
       "waypoint_provenance": {
-        "bridges_file_sha256": "d1c1ab2f7dc9de53f4b146e4cf2fc617e1c7a0c970ecd90700967a1c2dd40295",
-        "contacts_sha256": "41d56580b4f402329133506446325d244ecc873d5e74c5ea6c11aa9b6c48bfe3",
-        "depth_digest": "b58ed9ef82109126c6ed6bfc7243754f4c6578fc6b16706efcea77b59aaa9eaa",
+        "bridges_file_sha256": "9df8062f5dabc6ce437cede06056e9a64b2a67cd2f5822953724f45d735d155c",
+        "contacts_sha256": "9dbcb6567cf3c948e1ed530e29b61a87f4602ba80033cc960e5b7041992c98a7",
+        "depth_digest": "4d6f24eb5f61585b4793a86dc8776cd82eb0113d08c91049956d31f722dedce1",
         "candidate_bed_below_navd88_m": -4,
         "candidate_clearance_m": 25,
         "bends": "authoring estimates from adopted depth raster; no GTFS route used",
-        "start_time": "Astoria 08:33 and Soundview 14:24 local selected to reach low-current arrival windows from the shipped 2025-07-16 station blend; these are test conditions, not navigation advice"
+        "start_time": "Astoria 08:33 and Soundview 14:24 local selected to reach low-current arrival windows from the shipped 2025-07-16 station blend; these are test conditions, not navigation advice",
+        "runtime_digest": "08d0ec020560978ae476c50534fa5f780ab71feb343ac06f2682b8ebf3a1e7fc"
       },
       "corridor": {
         "samples": 45253,
@@ -445,13 +446,14 @@
       ],
       "rationale": "Estimated simulation test route only, not navigation advice. Deep-water candidate legs from harbor_transit.plan on adopted floor A, independently corridor-checked. West Roosevelt Island channel for East River journeys; St. George holds off the crew-refused face.",
       "waypoint_provenance": {
-        "bridges_file_sha256": "d1c1ab2f7dc9de53f4b146e4cf2fc617e1c7a0c970ecd90700967a1c2dd40295",
-        "contacts_sha256": "41d56580b4f402329133506446325d244ecc873d5e74c5ea6c11aa9b6c48bfe3",
-        "depth_digest": "b58ed9ef82109126c6ed6bfc7243754f4c6578fc6b16706efcea77b59aaa9eaa",
+        "bridges_file_sha256": "9df8062f5dabc6ce437cede06056e9a64b2a67cd2f5822953724f45d735d155c",
+        "contacts_sha256": "9dbcb6567cf3c948e1ed530e29b61a87f4602ba80033cc960e5b7041992c98a7",
+        "depth_digest": "4d6f24eb5f61585b4793a86dc8776cd82eb0113d08c91049956d31f722dedce1",
         "candidate_bed_below_navd88_m": -4,
         "candidate_clearance_m": 25,
         "bends": "authoring estimates from adopted depth raster; no GTFS route used",
-        "start_time": "Astoria 08:33 and Soundview 14:24 local selected to reach low-current arrival windows from the shipped 2025-07-16 station blend; these are test conditions, not navigation advice"
+        "start_time": "Astoria 08:33 and Soundview 14:24 local selected to reach low-current arrival windows from the shipped 2025-07-16 station blend; these are test conditions, not navigation advice",
+        "runtime_digest": "08d0ec020560978ae476c50534fa5f780ab71feb343ac06f2682b8ebf3a1e7fc"
       },
       "corridor": {
         "samples": 60060,
@@ -1031,13 +1033,14 @@
       ],
       "rationale": "Estimated simulation test route only, not navigation advice. Deep-water candidate legs from harbor_transit.plan on adopted floor A, independently corridor-checked. West Roosevelt Island channel for East River journeys; St. George holds off the crew-refused face.",
       "waypoint_provenance": {
-        "bridges_file_sha256": "d1c1ab2f7dc9de53f4b146e4cf2fc617e1c7a0c970ecd90700967a1c2dd40295",
-        "contacts_sha256": "41d56580b4f402329133506446325d244ecc873d5e74c5ea6c11aa9b6c48bfe3",
-        "depth_digest": "b58ed9ef82109126c6ed6bfc7243754f4c6578fc6b16706efcea77b59aaa9eaa",
+        "bridges_file_sha256": "9df8062f5dabc6ce437cede06056e9a64b2a67cd2f5822953724f45d735d155c",
+        "contacts_sha256": "9dbcb6567cf3c948e1ed530e29b61a87f4602ba80033cc960e5b7041992c98a7",
+        "depth_digest": "4d6f24eb5f61585b4793a86dc8776cd82eb0113d08c91049956d31f722dedce1",
         "candidate_bed_below_navd88_m": -4,
         "candidate_clearance_m": 25,
         "bends": "authoring estimates from adopted depth raster; no GTFS route used",
-        "start_time": "Astoria 08:33 and Soundview 14:24 local selected to reach low-current arrival windows from the shipped 2025-07-16 station blend; these are test conditions, not navigation advice"
+        "start_time": "Astoria 08:33 and Soundview 14:24 local selected to reach low-current arrival windows from the shipped 2025-07-16 station blend; these are test conditions, not navigation advice",
+        "runtime_digest": "08d0ec020560978ae476c50534fa5f780ab71feb343ac06f2682b8ebf3a1e7fc"
       },
       "corridor": {
         "samples": 104052,
@@ -1455,13 +1458,14 @@
       ],
       "rationale": "Estimated simulation test route only, not navigation advice. Deep-water candidate legs from harbor_transit.plan on adopted floor A, independently corridor-checked. West Roosevelt Island channel for East River journeys; St. George holds off the crew-refused face.",
       "waypoint_provenance": {
-        "bridges_file_sha256": "d1c1ab2f7dc9de53f4b146e4cf2fc617e1c7a0c970ecd90700967a1c2dd40295",
-        "contacts_sha256": "41d56580b4f402329133506446325d244ecc873d5e74c5ea6c11aa9b6c48bfe3",
-        "depth_digest": "b58ed9ef82109126c6ed6bfc7243754f4c6578fc6b16706efcea77b59aaa9eaa",
+        "bridges_file_sha256": "9df8062f5dabc6ce437cede06056e9a64b2a67cd2f5822953724f45d735d155c",
+        "contacts_sha256": "9dbcb6567cf3c948e1ed530e29b61a87f4602ba80033cc960e5b7041992c98a7",
+        "depth_digest": "4d6f24eb5f61585b4793a86dc8776cd82eb0113d08c91049956d31f722dedce1",
         "candidate_bed_below_navd88_m": -4,
         "candidate_clearance_m": 25,
         "bends": "authoring estimates from adopted depth raster; no GTFS route used",
-        "start_time": "Astoria 08:33 and Soundview 14:24 local selected to reach low-current arrival windows from the shipped 2025-07-16 station blend; these are test conditions, not navigation advice"
+        "start_time": "Astoria 08:33 and Soundview 14:24 local selected to reach low-current arrival windows from the shipped 2025-07-16 station blend; these are test conditions, not navigation advice",
+        "runtime_digest": "08d0ec020560978ae476c50534fa5f780ab71feb343ac06f2682b8ebf3a1e7fc"
       },
       "corridor": {
         "samples": 60450,
@@ -1876,13 +1880,14 @@
       ],
       "rationale": "Estimated simulation test route only, not navigation advice. Deep-water candidate legs from harbor_transit.plan on adopted floor A, independently corridor-checked. West Roosevelt Island channel for East River journeys; St. George holds off the crew-refused face.",
       "waypoint_provenance": {
-        "bridges_file_sha256": "d1c1ab2f7dc9de53f4b146e4cf2fc617e1c7a0c970ecd90700967a1c2dd40295",
-        "contacts_sha256": "41d56580b4f402329133506446325d244ecc873d5e74c5ea6c11aa9b6c48bfe3",
-        "depth_digest": "b58ed9ef82109126c6ed6bfc7243754f4c6578fc6b16706efcea77b59aaa9eaa",
+        "bridges_file_sha256": "9df8062f5dabc6ce437cede06056e9a64b2a67cd2f5822953724f45d735d155c",
+        "contacts_sha256": "9dbcb6567cf3c948e1ed530e29b61a87f4602ba80033cc960e5b7041992c98a7",
+        "depth_digest": "4d6f24eb5f61585b4793a86dc8776cd82eb0113d08c91049956d31f722dedce1",
         "candidate_bed_below_navd88_m": -4,
         "candidate_clearance_m": 25,
         "bends": "authoring estimates from adopted depth raster; no GTFS route used",
-        "start_time": "Astoria 08:33 and Soundview 14:24 local selected to reach low-current arrival windows from the shipped 2025-07-16 station blend; these are test conditions, not navigation advice"
+        "start_time": "Astoria 08:33 and Soundview 14:24 local selected to reach low-current arrival windows from the shipped 2025-07-16 station blend; these are test conditions, not navigation advice",
+        "runtime_digest": "08d0ec020560978ae476c50534fa5f780ab71feb343ac06f2682b8ebf3a1e7fc"
       },
       "corridor": {
         "samples": 60060,

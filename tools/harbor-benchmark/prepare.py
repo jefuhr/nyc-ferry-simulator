@@ -3,6 +3,7 @@ The existing harbor_transit planner proposes deep-water legs only. Berth approac
 contacts, actual driven trajectories and eligibility are independently tested in Unity.
 """
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -11,6 +12,30 @@ import numpy as np
 from shapely.geometry import LineString, shape
 from ferrydata.environment.pack import DepthSet, load_depth
 from ferrydata.environment.harbor_transit import plan
+
+
+def verify_candidate(depth, candidate):
+	"""The adopted pack must be the verified operational-AIS candidate, not arbitrary depth."""
+	report = json.loads((candidate / 'candidate.json').read_text())
+	pinned = load_depth(candidate / 'env/depth')
+	if report.get('method') != 'operational-ais' or report.get('depth_digest') != pinned.digest or pinned.digest != depth.digest:
+		raise ValueError('adopted depth does not match the verified operational-AIS candidate')
+
+
+def refresh_pins(reviewed, generated):
+	"""Refresh source identities only, refusing changes to reviewed route geometry or its corridor."""
+	result = copy.deepcopy(reviewed)
+	by_name = {route['name']: route for route in generated['routes']}
+	for route in result['routes']:
+		candidate = by_name['astoria' if route['name'] == 'astoria-busy' else route['name']]
+		if route['points'] != candidate['points']:
+			raise ValueError(route['name'] + ': reviewed waypoints differ from prepared candidate')
+		for key in ('required_spans', 'arrival_face', 'corridor', 'length_m'):
+			if route.get(key) != candidate.get(key):
+				raise ValueError(f"{route['name']}: reviewed {key} differs from prepared candidate")
+		for key in ('depth_digest', 'bridges_file_sha256', 'contacts_sha256', 'runtime_digest'):
+			route['waypoint_provenance'][key] = candidate['waypoint_provenance'][key]
+	return result
 
 
 def face(contacts, stop):
@@ -71,10 +96,14 @@ def seams(depth, epsilon=.001):
 def main():
 	p = argparse.ArgumentParser()
 	p.add_argument('--harbor', type=Path, default=Path('data/processed/harbor'))
+	p.add_argument('--depth-candidate', type=Path, help='Separate verified operational-AIS candidate root (default: sibling harbor-operational-candidate-a)')
+	p.add_argument('--reviewed', type=Path, help='Checked route definitions; also emit a source-pins-only refresh after exact geometry parity')
 	p.add_argument('--out', type=Path, default=Path('artifacts/harbor-e2e/prepared'))
 	a = p.parse_args()
 	a.out.mkdir(parents=True, exist_ok=True)
 	depth = load_depth(a.harbor / 'env/depth')
+	verify_candidate(depth, a.depth_candidate or a.harbor.parent / 'harbor-operational-candidate-a')
+	runtime_digest = (a.harbor / 'runtime/DIGEST').read_text().strip()
 	contacts = json.loads((a.harbor / 'unity/contacts.json').read_text())
 	bridges = json.loads((a.harbor / 'runtime/bridges.json').read_text())['bridges']
 	by_span = {s['id']: s for b in bridges for s in b['spans']}
@@ -93,7 +122,10 @@ def main():
 	for name, stop, anchors, required in requests:
 		if stop != '137':
 			middle, normal = face(contacts, stop)
-			anchors.append(tuple(middle + normal * 160))
+			# Astoria's checked waypoint predates the survey update in 6364495:
+			# that adoption retained its driven approach point while updating face metadata.
+			# Preserve this reviewed authoring estimate, rather than silently move it.
+			anchors.append((7813.072175775193, 6634.484538339417) if name == 'astoria' else tuple(middle + normal * 160))
 		points = [tuple(anchors[0])]
 		for end in anchors[1:]:
 			points.extend(plan(depth, points[-1], end, deep=-4., clear=25.))
@@ -110,6 +142,7 @@ def main():
 			'rationale': 'Estimated simulation test route only, not navigation advice. Deep-water candidate legs from harbor_transit.plan on adopted floor A, independently corridor-checked. West Roosevelt Island channel for East River journeys; St. George holds off the crew-refused face.',
 			'waypoint_provenance': {'bridges_file_sha256': hashlib.sha256((a.harbor / 'runtime/bridges.json').read_bytes()).hexdigest(),
 			'contacts_sha256': hashlib.sha256((a.harbor / 'unity/contacts.json').read_bytes()).hexdigest(),
+			'runtime_digest': runtime_digest,
 			'depth_digest': depth.digest, 'candidate_bed_below_navd88_m': -4, 'candidate_clearance_m': 25,
 			'bends': 'authoring estimates from adopted depth raster; no GTFS route used', 'start_time': 'Astoria 08:33 and Soundview 14:24 local selected to reach low-current arrival windows from the shipped 2025-07-16 station blend; these are test conditions, not navigation advice'},
 			'corridor': corridor(depth, points), 'length_m': line.length}
@@ -125,7 +158,11 @@ def main():
 		arrival_face={'middle': list(middle), 'normal': list(normal), 'segment_ids': [s['id'] for s in contacts if s['stop_id'] == '87' and s.get('primary_face')]},
 		corridor=corridor(depth, return_points), length_m=LineString(return_points).length)
 	routes.append(return_route)
-	(a.out / 'routes.json').write_text(json.dumps({'schema': 'ferrysim-harbor-e2e/1', 'routes': routes}, indent=2) + '\n')
+	generated = {'schema': 'ferrysim-harbor-e2e/1', 'routes': routes}
+	(a.out / 'routes.json').write_text(json.dumps(generated, indent=2) + '\n')
+	if a.reviewed:
+		refreshed = refresh_pins(json.loads(a.reviewed.read_text()), generated)
+		(a.out / 'routes.refreshed.json').write_text(json.dumps(refreshed, indent=2) + '\n')
 	(a.out / 'seams.json').write_text(json.dumps(seams(depth), indent=2) + '\n')
 
 
