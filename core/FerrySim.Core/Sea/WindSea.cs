@@ -45,6 +45,7 @@ namespace FerrySim.Core.Sea
 		private readonly IEnvironment _environment;
 		private readonly SeaField _field;
 		private readonly UniformEnvironment _uniform;
+		private readonly DataEnvironment _data;
 		private readonly double _epochOffset;
 
 		/// <summary>
@@ -56,8 +57,10 @@ namespace FerrySim.Core.Sea
 			_environment = SeaEnvironment.Unwrap(environment ?? throw new ArgumentNullException(nameof(environment)));
 			_field = field ?? throw new ArgumentNullException(nameof(field));
 			_uniform = _environment as UniformEnvironment;
-			_epochOffset = (_environment as DataEnvironment)?.EpochOffset ?? 0;
-			IsCalm = !field.HasExposure && (!field.HasFetch || (_uniform != null && _uniform.Wind.Magnitude == 0));
+			_data = _environment as DataEnvironment;
+			_epochOffset = _data?.EpochOffset ?? 0;
+			IsCalm = !field.HasExposureFrom(SwellFromSector) && (!field.HasFetch || (_uniform != null && _uniform.Wind.Magnitude == 0) ||
+				(_data != null && !_data.HasNonzeroWind));
 		}
 
 		public bool IsCalm { get; }
@@ -131,6 +134,7 @@ namespace FerrySim.Core.Sea
 		private HorizontalVector MeanWind(double epochTime)
 		{
 			if (_uniform != null) return _uniform.Wind;
+			if (_data != null && !_data.HasNonzeroWind) return HorizontalVector.Zero;
 			var wind = HorizontalVector.Zero;
 			for (var i = 0; i < WindKnots; i++)
 			{
@@ -138,7 +142,7 @@ namespace FerrySim.Core.Sea
 				// Harbor data wind is spatially uniform. For a spatially varying
 				// provider use the fixed world origin as the epoch reference; shader
 				// nodes must share vectors, frequencies, phases and sector.
-				wind += _environment.SampleWind(0, 0, knot);
+				wind += _data != null ? _data.SampleWindUncounted(knot) : _environment.SampleWind(0, 0, knot);
 			}
 			return wind * (1.0 / WindKnots);
 		}

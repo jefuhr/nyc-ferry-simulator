@@ -181,7 +181,10 @@ namespace FerrySim.Sim
 				var colon = comment.IndexOf(':');
 				if (colon > 0)
 				{
-					header[comment.Substring(0, colon).Trim()] = comment.Substring(colon + 1).Trim();
+					var key = comment.Substring(0, colon).Trim();
+					if (header.ContainsKey(key))
+						throw new FormatException($"{label}: repeated header key '{key}'.");
+					header.Add(key, comment.Substring(colon + 1).Trim());
 				}
 			}
 

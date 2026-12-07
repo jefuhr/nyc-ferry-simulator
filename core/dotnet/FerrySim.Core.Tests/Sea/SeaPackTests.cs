@@ -76,6 +76,36 @@ namespace FerrySim.Core.Tests.Sea
 		[TestCase("fetch.bin")]
 		[TestCase("exposure.bin")]
 		[TestCase("depth_cap.bin")]
+		[TestCase("manifest.json")]
+		[TestCase("DIGEST")]
+		public void OversizedFileIsRejectedBeforeAllocatingItsContents(string name)
+		{
+			// Warm the normal reader and the exception path; the sparse file costs no large
+			// write and the allocation delta detects reading it into a managed byte array.
+			SeaPackJson.Load(_folder);
+			using (var file = File.OpenWrite(Path.Combine(_folder, name))) file.SetLength(16 * 1024 * 1024);
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			var error = Assert.Throws<SeaPackException>(() => SeaPackJson.Load(_folder));
+			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+			Assert.That(error.Message, Does.Contain(name));
+			Assert.That(allocated, Is.LessThan(2 * 1024 * 1024), $"allocated {allocated} bytes for a rejected file");
+		}
+
+		[Test]
+		public void BadDigestLineWinsBeforeReadingOversizedPayload()
+		{
+			using (var file = File.OpenWrite(Path.Combine(_folder, "fetch.bin"))) file.SetLength(16 * 1024 * 1024);
+			File.WriteAllText(Path.Combine(_folder, "DIGEST"), "invalid");
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			var error = Assert.Throws<SeaPackException>(() => SeaPackJson.Load(_folder));
+			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+			Assert.That(error.Message, Does.Contain("DIGEST"));
+			Assert.That(allocated, Is.LessThan(2 * 1024 * 1024));
+		}
+
+		[TestCase("fetch.bin")]
+		[TestCase("exposure.bin")]
+		[TestCase("depth_cap.bin")]
 		public void RehashedWrongLengthRefused(string name)
 		{
 			var path = Path.Combine(_folder, name);
@@ -143,6 +173,10 @@ namespace FerrySim.Core.Tests.Sea
 			Assert.Throws<ArgumentException>(() => pack.CreateField(Runtime(digest: DepthDigest)));
 			Assert.Throws<ArgumentException>(() => pack.CreateField(Runtime(depthDigest: RuntimeDigest)));
 			Assert.Throws<ArgumentException>(() => pack.CreateField(Runtime(north: 250)));
+			Assert.That(() => SeaPackJson.Load(_folder, Runtime(north: 250)),
+				Throws.TypeOf<SeaPackException>().With.Message.Contains("lattice mismatch"));
+			Assert.That(() => SeaPackJson.Load(_folder, Runtime(digest: DepthDigest)),
+				Throws.TypeOf<SeaPackException>().With.Message.Contains("digest"));
 			Assert.Throws<ArgumentException>(() => pack.CreateField(Runtime(mask: new byte[] { 0 })));
 		}
 

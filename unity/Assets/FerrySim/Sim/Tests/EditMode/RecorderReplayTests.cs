@@ -81,6 +81,32 @@ namespace FerrySim.Sim.Tests
 			return recorder;
 		}
 
+		[TestCase("sea_model", "unsupported/99", "wind-swell/2")]
+		[TestCase("sea_sha256", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")]
+		[TestCase("vessel_sha256", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")]
+		[TestCase("environment_digest", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")]
+		[TestCase("traffic_digest", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")]
+		[TestCase("sample_hz", "10", "10")]
+		public void RepeatedTelemetryHeaderIsRefusedInEitherOrder(string key, string first, string second)
+		{
+			foreach (var pair in new[] { (first, second), (second, first) })
+			{
+				var lines = new[] { "# ferrysim-csv: 1", "# " + key + ": " + pair.Item1,
+					"# " + key + " : " + pair.Item2, TelemetryCsv.ColumnRow };
+				Assert.That(() => TelemetryCsv.Split(lines, "duplicate recording", out _, out _),
+					Throws.TypeOf<FormatException>().With.Message.Contains(key));
+			}
+		}
+
+		[Test]
+		public void ReplayRefusesRepeatedStateDigestInInputTrace()
+		{
+			var folder = TestSupport.FreshArtifactFolder("repeated-state-digest");
+			using var recorder = Record(folder, "duplicate", DemandingScenario(), WobblyInputs(), 100, 10, null);
+			File.AppendAllText(recorder.InputsPath, "# " + RunRecorder.DigestKey + ": fnv1a64:0000000000000000\n");
+			Assert.That(() => RecordedRun.Load(recorder.TelemetryPath), Throws.TypeOf<FormatException>().With.Message.Contains(RunRecorder.DigestKey));
+		}
+
 		[Test]
 		public void Replay_FromTheRecordedFiles_ReproducesEveryStateExactly()
 		{

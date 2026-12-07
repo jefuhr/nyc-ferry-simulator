@@ -57,6 +57,12 @@ namespace FerrySim.HarborE2E.Tests
 			var catalog = Catalog(out var landings, out var packs);
 			Directory.CreateDirectory(Output);
 			var routes = JObject.Parse(File.ReadAllText(Path.Combine(Root, "tools/harbor-benchmark/routes.json")));
+			var harbor = Path.Combine(Root, "data/processed/harbor");
+			var bridgeHash = EnvironmentPackDigests.Sha256Hex(File.ReadAllBytes(Path.Combine(harbor, "runtime/bridges.json")));
+			var contactHash = EnvironmentPackDigests.Sha256Hex(File.ReadAllBytes(Path.Combine(harbor, "unity/contacts.json")));
+			var runtimeDigest = File.ReadAllText(Path.Combine(harbor, "runtime/DIGEST")).Trim();
+			Assert.That(routes["routes"].SelectTokens("[*].name").Values<string>(),
+				Is.EquivalentTo(new[] { "st-george", "astoria", "soundview", "astoria-return", "astoria-busy", "rockaway" }));
 			var summaries = new JArray();
 			var errors = new List<string>();
 			foreach (var token in routes["routes"])
@@ -65,7 +71,13 @@ namespace FerrySim.HarborE2E.Tests
 				token["estimated_force_limit_n"] = reference.PeakForce;
 				var route = HarborJourney.Parse(token);
 				Assert.That(catalog.TryCreate(new ScenarioChoice(route.Departure, route.Date, route.Minute, "t-class"), out var settings, out var problem), Is.True, problem);
-				var environment = RunEnvironment.ForPack(packs.LoadHarborDay("harbor/" + route.Date), settings.StartUtc);
+				var pack = packs.LoadHarborDay("harbor/" + route.Date);
+				var pins = token["waypoint_provenance"];
+				Assert.That((string)pins["depth_digest"], Is.EqualTo(pack.Depth.Digest), route.Name);
+				Assert.That((string)pins["bridges_file_sha256"], Is.EqualTo(bridgeHash), route.Name);
+				Assert.That((string)pins["contacts_sha256"], Is.EqualTo(contactHash), route.Name);
+				Assert.That((string)pins["runtime_digest"], Is.EqualTo(runtimeDigest), route.Name);
+				var environment = RunEnvironment.ForPack(pack, settings.StartUtc);
 				var actualEnvironment = environment.StartRun();
 				var vessel = catalog.Vessel("t-class");
 				var initial = settings.InitialState(environment.Observer);

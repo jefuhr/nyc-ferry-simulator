@@ -298,7 +298,7 @@ namespace FerrySim.Sim
 			{
 				throw new SeaPackException(folder, error.Message, error);
 			}
-			var pack = SeaPackJson.Load(folder);
+			var pack = SeaPackJson.Load(folder, runtime);
 			if (expectedDigest != null && pack.Digest != expectedDigest)
 				throw new SeaPackException(Path.Combine(folder, "DIGEST"), $"recorded sea pack digest {expectedDigest}, found {pack.Digest}.");
 			try
