@@ -60,6 +60,16 @@ namespace FerrySim.Core.Sea
 		public bool HasExposure { get; }
 		public bool IsCalm => !HasFetch && !HasExposure;
 
+		// A swell model with a fixed incoming sector must not mistake exposure in
+		// another sector for a nonzero component.
+		internal bool HasExposureFrom(int sector)
+		{
+			if (!HasExposure) return false;
+			for (var node = 0; node < _depth.Length; node++)
+				if (_depth[node] > 0 && Node(node, sector).Exposure > 0) return true;
+			return false;
+		}
+
 		// Share immutable values when attaching the verified runtime cell mask.
 		internal SeaField WithCoverage(HarborGeoidLattice coverage) => new SeaField(this, coverage);
 

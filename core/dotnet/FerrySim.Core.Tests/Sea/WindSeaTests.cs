@@ -16,6 +16,53 @@ namespace FerrySim.Core.Tests.Sea
 		private static WindSea Sea(double speed, double fetch, double exposure = 0, double depth = 50) =>
 			new WindSea(Wind(speed), new SeaField(fetch, exposure, depth));
 
+		[TestCase(false)]
+		[TestCase(true)]
+		public void PackWithPermanentZeroWindIsCalmAndDoesNotSample(bool hasStation)
+		{
+			var winds = hasStation ? new[] { PackFixtures.Wind("w", 0, 0, t => HorizontalVector.Zero) } : Array.Empty<WindStation>();
+			var pack = PackFixtures.Pack(PackFixtures.Depth(50, PackFixtures.FlatGrid("flat", 0, 0, 250, 2, 2, -50)),
+				new[] { PackFixtures.SteadyCurrent("c", 0, 0, HorizontalVector.Zero) },
+				new[] { PackFixtures.Gauge("g", 0, 0, t => 0) }, winds);
+			var env = new DataEnvironment(pack, pack.EpochUtc.AddSeconds(pack.CoverageStart));
+			var sea = new WindSea(env, new SeaField(10000, 0, 30));
+			Assert.That(sea.IsCalm, Is.True);
+			Assert.That(sea.Elevation(0, 0, 0), Is.Zero);
+			sea.SampleHull(0, 0, 0, 26, 8, 0, out var sample);
+			Assert.That(sample.Elevation, Is.Zero);
+			Assert.That(env.Coverage.Samples, Is.Zero);
+			Assert.That(env.Coverage.TimeHolds, Is.Zero);
+			var swell = new WindSea(env, new SeaField(10000, 1, 30));
+			Assert.That(swell.IsCalm, Is.False, "swell still exists without wind");
+			Assert.That(swell.Elevation(0, 0, 0), Is.Not.Zero);
+			Assert.That(env.Coverage.Samples, Is.Zero);
+			var northOnly = new double[16]; northOnly[0] = 1;
+			var sheltered = SeaField.FromArrays(0, 0, 250, 1, 1, new double[16], northOnly, new[] { 30.0 });
+			Assert.That(new WindSea(env, sheltered).IsCalm, Is.True, "a north-only opening cannot admit southeast swell");
+		}
+
+		[Test]
+		public void PackWindSea_ExcitationDoesNotCountHistoricalWindReads()
+		{
+			var pack = PackFixtures.Pack(PackFixtures.Depth(50, PackFixtures.FlatGrid("flat", 0, 0, 250, 2, 2, -50)),
+				new[] { PackFixtures.SteadyCurrent("c", 0, 0, HorizontalVector.Zero) },
+				new[] { PackFixtures.Gauge("g", 0, 0, t => 0) },
+				new[] { PackFixtures.Wind("w", 0, 0, t => new HorizontalVector(10 + Math.Sin(t / 3000), 0)) });
+			var env = new DataEnvironment(pack, pack.EpochUtc.AddSeconds(pack.CoverageStart));
+			var sea = new WindSea(env, new SeaField(10000, 0, 30));
+			Assert.That(sea.IsCalm, Is.False);
+			var elevation = sea.Elevation(0, 0, 0);
+			Assert.That(elevation, Is.Not.Zero);
+			sea.SampleHull(0, 0, 0, 26, 8, 0, out _);
+			sea.Elevation(0, 0, 1000000);
+			Bits(sea.Elevation(0, 0, 0), elevation);
+			Assert.That(env.Coverage.Samples, Is.Zero);
+			Assert.That(env.Coverage.TimeHolds, Is.Zero);
+			env.SampleWind(0, 0, -1);
+			Assert.That(env.Coverage.Samples, Is.EqualTo(1));
+			Assert.That(env.Coverage.TimeHolds, Is.EqualTo(1));
+		}
+
 		[Test]
 		public void Field_BilinearSectorsAndImmutableCoverage()
 		{

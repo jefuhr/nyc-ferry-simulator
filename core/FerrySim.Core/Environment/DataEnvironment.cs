@@ -22,6 +22,7 @@ namespace FerrySim.Core.Env
 		private readonly DepthSet _depth;
 		private readonly ICurrentField _currentField;
 		private readonly VectorSeries _wind;
+		internal bool HasNonzeroWind { get; }
 		private readonly WindStation _windStation;
 		private readonly double[] _gustTimes;
 		private readonly GustOptions _gusts;
@@ -66,6 +67,12 @@ namespace FerrySim.Core.Env
 			_depth = pack.Depth;
 			_windStation = pack.WindStations.Count > 0 ? pack.WindStations[0] : null;
 			_wind = _windStation?.Velocity;
+			if (_wind != null)
+				for (var i = 0; i < _wind.Count; i++)
+				{
+					var value = _wind.Value(i);
+					if (value.North != 0 || value.East != 0) { HasNonzeroWind = true; break; }
+				}
 			_gusts = gusts;
 			if (gusts != null && gusts.Enabled && _wind != null)
 			{
@@ -154,9 +161,20 @@ namespace FerrySim.Core.Env
 
 		public HorizontalVector SampleCurrent(double north, double east, double time) => _currentField.Sample(north, east, HeldPackTime(time));
 
-		public HorizontalVector SampleWind(double north, double east, double time)
+		public HorizontalVector SampleWind(double north, double east, double time) => WindAtPackTime(HeldPackTime(time));
+
+		// Historical wind reads describe the sea state, not a physics sample. Use the
+		// same coverage clamp and gust timing without mutating the run counters.
+		internal HorizontalVector SampleWindUncounted(double time)
 		{
-			var packTime = HeldPackTime(time);
+			var packTime = time + _offset;
+			if (!(packTime >= _coverageStart && packTime <= _coverageEnd))
+				packTime = packTime > _coverageEnd ? _coverageEnd : _coverageStart;
+			return WindAtPackTime(packTime);
+		}
+
+		private HorizontalVector WindAtPackTime(double packTime)
+		{
 			var mean = _wind == null ? HorizontalVector.Zero : _wind.Sample(packTime);
 			if (_gustTimes == null) return mean;
 			SeriesTime.Locate(_gustTimes, packTime, out var lower, out var upper, out var fraction);
