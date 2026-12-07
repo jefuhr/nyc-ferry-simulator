@@ -2,8 +2,10 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using FerrySim.Core.Sea;
+using FerrySim.Core.World;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -23,6 +25,9 @@ namespace FerrySim.Core.Serialization
 		private static readonly string[] Payloads = { "fetch.bin", "exposure.bin", "depth_cap.bin" };
 		private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
 		private static readonly int[] Weights = { 1, 1, 1, 1, 2, 3, 4, 3, 2, 1, 1, 1, 1, 1, 1, 1 };
+		private const int MaxManifestBytes = 1024 * 1024; // current harbor manifest is about 22 KiB
+		private static readonly int[] Strides = { 32, 6, 4 };
+		private static readonly byte[] Nul = { 0 };
 		private const int FetchCap = 40000;
 		private const int FetchNoData = 65535;
 		private const float FloatNoData = -1;
@@ -31,7 +36,7 @@ namespace FerrySim.Core.Serialization
 		/// Verifies inventory, per-file hashes and manifest-first aggregate hash before decoding
 		/// any binary values. Bind the returned pack to its runtime with SeaPack.CreateField.
 		/// </summary>
-		public static SeaPack Load(string folder)
+		public static SeaPack Load(string folder, HarborRuntimePack runtime = null)
 		{
 			if (string.IsNullOrEmpty(folder)) throw new ArgumentException("A sea pack folder is required.", nameof(folder));
 			var manifestPath = Path.Combine(folder, "manifest.json");
@@ -47,44 +52,90 @@ namespace FerrySim.Core.Serialization
 				}
 				foreach (var name in expected) throw Error(Path.Combine(folder, name), "missing sea file.");
 
-				var manifestBytes = Read(manifestPath);
-				var bytes = new byte[Payloads.Length][];
-				for (var i = 0; i < Payloads.Length; i++) bytes[i] = Read(Path.Combine(folder, Payloads[i]));
-				var digest = EnvironmentPackDigests.ParseDigestFile(Read(digestPath));
+				var digest = EnvironmentPackDigests.ParseDigestFile(ReadBounded(digestPath, 65));
 				if (digest == null) throw Error(digestPath, "expected 64 lowercase hex characters and LF.");
+				var manifestBytes = ReadBounded(manifestPath, MaxManifestBytes);
 
-				// Only the manifest is parsed to retrieve the recorded checksums. As specified by
-				// the sea contract, check these first so a bad payload names the actual binary.
+				// Only bounded manifest metadata is parsed before the raw integrity check:
+				// the lattice determines exact lengths, and the recorded hashes identify
+				// a damaged payload. No payload bytes are materialized or decoded yet.
 				var manifest = Parse(manifestPath, manifestBytes);
 				if (!(manifest["files"] is JObject files) || files.Count != Payloads.Length)
 					throw Error(manifestPath, "file inventory mismatch.");
-				for (var i = 0; i < Payloads.Length; i++)
-				{
-					var name = Payloads[i];
-					var recorded = Digest(files[name], manifestPath);
-					if (EnvironmentPackDigests.Sha256Hex(bytes[i]) != recorded)
-						throw Error(Path.Combine(folder, name), "SHA-256 mismatch against manifest.json.");
-				}
-				// FieldDigest implements the exact same manifest-first filename/NUL/raw/NUL framing.
-				if (EnvironmentPackDigests.FieldDigest(manifestBytes, Payloads, bytes) != digest)
-					throw Error(digestPath, "manifest.json or DIGEST: aggregate digest mismatch.");
-
-				ValidateManifest(manifest, manifestPath);
-				var runtimeDigest = Digest(manifest["runtime_digest"], manifestPath);
-				var depthDigest = Digest(manifest["environment_depth_digest"], manifestPath);
-				var north = Number(manifest["origin_north_m"], manifestPath);
-				var east = Number(manifest["origin_east_m"], manifestPath);
 				var rows = Integer(manifest["rows"], manifestPath);
 				var columns = Integer(manifest["cols"], manifestPath);
 				var count = (long)rows * columns;
-				if (rows < 2 || columns < 2 || count > int.MaxValue / 32 || north % 250 != 0 || east % 250 != 0)
+				if (rows < 2 || columns < 2 || count > int.MaxValue / 32)
 					throw Error(manifestPath, "invalid sea lattice.");
-				var strides = new[] { 32, 6, 4 };
-				for (var i = 0; i < bytes.Length; i++)
-					if (bytes[i].LongLength != count * strides[i])
-						throw Error(Path.Combine(folder, Payloads[i]), "length differs from lattice.");
 
-				return Decode(folder, digest, runtimeDigest, depthDigest, north, east, rows, columns, bytes);
+				var streams = new FileStream[Payloads.Length];
+				var recorded = new string[Payloads.Length];
+				try
+				{
+					// Check every declared length before reading any payload, including
+					// interrupted exports that retain a large binary from an older grid.
+					for (var i = 0; i < streams.Length; i++)
+					{
+						var path = Path.Combine(folder, Payloads[i]);
+						recorded[i] = Digest(files[Payloads[i]], manifestPath);
+						streams[i] = File.OpenRead(path);
+						if (streams[i].Length != count * Strides[i])
+							throw Error(path, "length differs from lattice.");
+					}
+					using (var aggregate = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+					{
+						AppendName(aggregate, "manifest.json");
+						aggregate.AppendData(manifestBytes);
+						aggregate.AppendData(Nul);
+						var buffer = new byte[64 * 1024];
+						for (var i = 0; i < streams.Length; i++)
+						{
+							AppendName(aggregate, Payloads[i]);
+							using var fileHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+							int length;
+							while ((length = streams[i].Read(buffer, 0, buffer.Length)) != 0)
+							{
+								fileHash.AppendData(buffer, 0, length);
+								aggregate.AppendData(buffer, 0, length);
+							}
+							if (streams[i].Position != count * Strides[i] || Hex(fileHash.GetHashAndReset()) != recorded[i])
+								throw Error(Path.Combine(folder, Payloads[i]), "length or SHA-256 mismatch against manifest.json.");
+							aggregate.AppendData(Nul);
+						}
+						if (Hex(aggregate.GetHashAndReset()) != digest)
+							throw Error(digestPath, "manifest.json or DIGEST: aggregate digest mismatch.");
+					}
+
+					ValidateManifest(manifest, manifestPath);
+					var runtimeDigest = Digest(manifest["runtime_digest"], manifestPath);
+					var depthDigest = Digest(manifest["environment_depth_digest"], manifestPath);
+					var north = Number(manifest["origin_north_m"], manifestPath);
+					var east = Number(manifest["origin_east_m"], manifestPath);
+					if (north % 250 != 0 || east % 250 != 0) throw Error(manifestPath, "invalid sea lattice.");
+					if (runtime != null)
+					{
+						var lattice = runtime.Geoid;
+						if (runtime.Digest != runtimeDigest || runtime.EnvironmentDepthDigest != depthDigest ||
+							lattice == null || lattice.Rows != rows || lattice.Columns != columns ||
+							lattice.OriginNorth != north || lattice.OriginEast != east || lattice.CellSize != 250)
+							throw Error(manifestPath, "sea pack runtime, depth digest or lattice mismatch.");
+					}
+					var bytes = new byte[Payloads.Length][];
+					for (var i = 0; i < streams.Length; i++)
+					{
+						var path = Path.Combine(folder, Payloads[i]);
+						streams[i].Position = 0;
+						bytes[i] = ReadExact(streams[i], count * Strides[i], path);
+						// Confirm the bytes materialized are the bytes just integrity-checked.
+						if (EnvironmentPackDigests.Sha256Hex(bytes[i]) != recorded[i])
+							throw Error(path, "changed during verification.");
+					}
+					return Decode(folder, digest, runtimeDigest, depthDigest, north, east, rows, columns, bytes);
+				}
+				finally
+				{
+					foreach (var stream in streams) stream?.Dispose();
+				}
 			}
 			catch (SeaPackException) { throw; }
 			catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException ||
@@ -217,12 +268,40 @@ namespace FerrySim.Core.Serialization
 			}
 		}
 
-		private static byte[] Read(string path)
+		private static byte[] ReadBounded(string path, int maxBytes)
 		{
-			try { return File.ReadAllBytes(path); }
+			try
+			{
+				using var stream = File.OpenRead(path);
+				if (stream.Length > maxBytes) throw Error(path, "file exceeds bounded size.");
+				return ReadExact(stream, stream.Length, path);
+			}
 			catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
 			{ throw Error(path, e.Message, e); }
 		}
+
+		private static byte[] ReadExact(FileStream stream, long length, string path)
+		{
+			if (stream.Length != length) throw Error(path, "length changed during verification.");
+			var bytes = new byte[checked((int)length)];
+			var offset = 0;
+			while (offset < bytes.Length)
+			{
+				var count = stream.Read(bytes, offset, bytes.Length - offset);
+				if (count == 0) throw Error(path, "unexpected end of file.");
+				offset += count;
+			}
+			if (stream.ReadByte() != -1) throw Error(path, "length changed during verification.");
+			return bytes;
+		}
+
+		private static void AppendName(IncrementalHash hash, string name)
+		{
+			hash.AppendData(Encoding.UTF8.GetBytes(name));
+			hash.AppendData(Nul);
+		}
+
+		private static string Hex(byte[] bytes) => BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
 
 		private static ushort U16(byte[] bytes, int offset) => BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset, 2));
 		private static float F32(byte[] bytes, int offset) =>
