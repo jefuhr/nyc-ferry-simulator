@@ -105,3 +105,15 @@ def test_attribute_table_preserves_depth_and_deduplicates():
 	assert len(p['attributes'])==1
 	assert p['attributes'][0]['depth_m']==3.2
 	assert [r[p['fields'].index('attribute_index')] for r in p['features']]==[0,0]
+
+
+def test_expanded_chart_budget_remains_an_explicit_publication_guard(tmp_path, monkeypatch):
+	assert chart.MAX_BYTES == 40_000_000
+	layers, meta = fixture_inputs()
+	out = tmp_path/"pack"
+	chart.publish(out, layers, meta)
+	before = {p.name:p.read_bytes() for p in out.iterdir()}
+	monkeypatch.setattr(chart, "MAX_BYTES", 1)
+	with pytest.raises(ValueError, match="byte budget"):
+		chart.publish(out, layers, meta)
+	assert {p.name:p.read_bytes() for p in out.iterdir()} == before
