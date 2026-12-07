@@ -36,7 +36,10 @@ namespace FerrySim.Core.Serialization
 		/// Verifies inventory, per-file hashes and manifest-first aggregate hash before decoding
 		/// any binary values. Bind the returned pack to its runtime with SeaPack.CreateField.
 		/// </summary>
-		public static SeaPack Load(string folder, HarborRuntimePack runtime = null)
+		public static SeaPack Load(string folder) => Load(folder, null);
+
+		/// <summary>Also check the supplied runtime's identity and lattice before allocating payload arrays.</summary>
+		public static SeaPack Load(string folder, HarborRuntimePack runtime)
 		{
 			if (string.IsNullOrEmpty(folder)) throw new ArgumentException("A sea pack folder is required.", nameof(folder));
 			var manifestPath = Path.Combine(folder, "manifest.json");
@@ -92,13 +95,16 @@ namespace FerrySim.Core.Serialization
 						{
 							AppendName(aggregate, Payloads[i]);
 							using var fileHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-							int length;
-							while ((length = streams[i].Read(buffer, 0, buffer.Length)) != 0)
+							var remaining = count * Strides[i];
+							while (remaining > 0)
 							{
+								var length = streams[i].Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
+								if (length == 0) throw Error(Path.Combine(folder, Payloads[i]), "unexpected end of file.");
 								fileHash.AppendData(buffer, 0, length);
 								aggregate.AppendData(buffer, 0, length);
+								remaining -= length;
 							}
-							if (streams[i].Position != count * Strides[i] || Hex(fileHash.GetHashAndReset()) != recorded[i])
+							if (streams[i].ReadByte() != -1 || Hex(fileHash.GetHashAndReset()) != recorded[i])
 								throw Error(Path.Combine(folder, Payloads[i]), "length or SHA-256 mismatch against manifest.json.");
 							aggregate.AppendData(Nul);
 						}
