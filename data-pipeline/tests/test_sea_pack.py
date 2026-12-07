@@ -201,3 +201,77 @@ def test_unknown_or_dry_depth_does_not_invent_water_column(tmp_path,bed,expected
 	assert (depth==expected).all()
 	assert (fetch!=65535).all()
 	assert (exposure['value']==0).all()
+
+
+def adopted_fixture(tmp_path):
+	root, boundary = fixture(tmp_path, bed=-10.)
+	candidate = tmp_path/"candidate"
+	name = "tiles/tile_0_0/depth_merged_navd88.json"
+	# The adoption procedure retains the original tile index/JSON, but the depth
+	# manifest now pins the candidate JSON and the adopted sampled grid.
+	write(candidate/name, dict(mllw_zero_navd88_m=-1.25, operational_ais={"method":"fixture"}))
+	depth = root/"env/depth"
+	meta = runtime_pack.read_json(depth/"manifest.json")
+	grid = meta["grids"][0]
+	values = np.fromfile(depth/grid["file"], dtype="<f4").reshape(17,17)
+	values[8,8] = -12.
+	(depth/grid["file"]).write_bytes(values.tobytes())
+	grid["sha256"] = runtime_pack.sha(depth/grid["file"])
+	meta["sources"] = [dict(name=name, sha256=runtime_pack.sha(candidate/name))]
+	write(depth/"manifest.json", meta)
+	env_pack.write_digest(depth, env_pack.depth_digest(depth))
+	m = runtime_pack.read_json(root/"runtime/manifest.json")
+	m["environment_depth_digest"] = env_pack.read_digest(depth)
+	write(root/"runtime/manifest.json", m)
+	(root/"runtime/DIGEST").write_text(runtime_pack.digest(root/"runtime")+"\n")
+	return root, candidate, boundary, name
+
+
+def test_adopted_depth_requires_pinned_candidate_metadata(tmp_path):
+	root, candidate, boundary, name = adopted_fixture(tmp_path)
+	with pytest.raises(ValueError, match="depth source datum hash mismatch"):
+		build(root,boundary=boundary)
+	build(root,boundary=boundary,depth_source=candidate)
+	fetch, exposure, depth = products(root)
+	assert depth[8,8] == pytest.approx(10.75)
+	assert depth[7,8] == pytest.approx(8.75)
+	m = verify(root/"sea",root,boundary=boundary,depth_source=candidate)
+	assert next(s["sha256"] for s in m["sources"] if s["file"]==name) == runtime_pack.sha(candidate/name)
+	with pytest.raises(ValueError, match="depth source datum hash mismatch|source hash mismatch"):
+		verify(root/"sea",root,boundary=boundary)
+	(candidate/name).write_bytes((candidate/name).read_bytes()+b" ")
+	with pytest.raises(ValueError, match="datum hash mismatch"):
+		build(root,boundary=boundary,depth_source=candidate)
+	with pytest.raises(ValueError, match="datum hash mismatch"):
+		verify(root/"sea",root,boundary=boundary,depth_source=candidate)
+
+
+def test_adopted_datum_cannot_change_vertical_conversion(tmp_path):
+	root, candidate, boundary, name = adopted_fixture(tmp_path)
+	write(candidate/name, dict(mllw_zero_navd88_m=-2.25))
+	depth = root/"env/depth"
+	meta=runtime_pack.read_json(depth/"manifest.json")
+	meta["sources"][0]["sha256"]=runtime_pack.sha(candidate/name)
+	write(depth/"manifest.json",meta)
+	env_pack.write_digest(depth,env_pack.depth_digest(depth))
+	m=runtime_pack.read_json(root/"runtime/manifest.json")
+	m["environment_depth_digest"]=env_pack.read_digest(depth)
+	write(root/"runtime/manifest.json",m)
+	(root/"runtime/DIGEST").write_text(runtime_pack.digest(root/"runtime")+"\n")
+	with pytest.raises(ValueError,match="datum conversion"):
+		build(root,boundary=boundary,depth_source=candidate)
+
+
+def test_verify_rejects_rehashed_depth_cap_not_from_named_set(tmp_path):
+	root,candidate,boundary,_=adopted_fixture(tmp_path)
+	build(root,boundary=boundary,depth_source=candidate)
+	out=root/"sea"
+	values=np.fromfile(out/"depth_cap.bin",dtype="<f4")
+	values[8*17+8] = 99.
+	(out/"depth_cap.bin").write_bytes(values.tobytes())
+	m=runtime_pack.read_json(out/"manifest.json")
+	m["files"]["depth_cap.bin"]=runtime_pack.sha(out/"depth_cap.bin")
+	write(out/"manifest.json",m)
+	(out/"DIGEST").write_text(runtime_pack.digest(out,("manifest.json","fetch.bin","exposure.bin","depth_cap.bin"))+"\n")
+	with pytest.raises(ValueError,match="depth_cap.bin:.*verified depth"):
+		verify(out,root,boundary=boundary,depth_source=candidate)

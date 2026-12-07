@@ -14,7 +14,7 @@ from ferrydata.sea import pack
 
 
 class Inputs:
-	def __init__(self, harbor):
+	def __init__(self, harbor, depth_source=None):
 		self.root=harbor
 		self.sources={}
 		self.runtime=runtime_pack.verify(harbor/'runtime',harbor)
@@ -32,7 +32,6 @@ class Inputs:
 		if not self.entries or len({e['id'] for e in self.entries})!=len(self.entries):
 			raise ValueError('missing or duplicate active tiles')
 		self.land=[]
-		self.datum={}
 		observed=np.zeros_like(self.mask)
 		n0,e0=self.geoid['origin_north_m'],self.geoid['origin_east_m']
 		for entry in self.entries:
@@ -53,10 +52,6 @@ class Inputs:
 			for feature in tile_read('land_areas.geojson')['features']:
 				geometry=shapely.make_valid(runtime_geo.local_geometry(feature))
 				self.land.extend(p for p in runtime_geo.parts(geometry) if p.geom_type=='Polygon')
-			offset=tile_read('depth_merged_navd88.json')['mllw_zero_navd88_m']
-			if type(offset) not in (int,float) or not np.isfinite(offset):
-				raise ValueError(f"{entry['id']}: invalid MLLW datum")
-			self.datum[(i,j)]=offset
 		if not np.array_equal(observed,self.mask):
 			raise ValueError('tile index differs from runtime active-cell mask')
 		self.coverage=runtime_geo.domain(self.entries)
@@ -70,11 +65,10 @@ class Inputs:
 			raise ValueError('environment depth grid inventory differs from active tile index')
 		for grid in self.depth.grids:
 			self.record('env/depth/'+grid['file'],grid['sha256'])
-		# The depth set's source pins identify the datum conversion applied to its bed.
-		for source in self.depth.manifest['sources']:
-			name=source['name']
-			if name.endswith('/depth_merged_navd88.json') and self.sources.get(name)!=source['sha256']:
-				raise ValueError(f'{name}: depth source datum hash mismatch')
+		# The adopted set may pin a separate candidate's sidecars. Never replace the
+		# original harbor tiles; read only the datum source authenticated by the depth set.
+		self.datum,datum_hashes=pack.datum_sources(harbor,index,self.depth.manifest,depth_source)
+		self.sources.update(datum_hashes)
 
 	def record(self,name,expected=None):
 		path=runtime_pack.safe_file(self.root,name)
@@ -88,14 +82,7 @@ class Inputs:
 		return runtime_pack.read_json(self.record(name,expected))
 
 	def depth_at(self,n,e):
-		sample=self.depth.sample(n,e)
-		if sample.kind!='known':
-			return pack.FLOAT_NODATA
-		# Same closed-square/half-open owner rule as the harbor depth builder.
-		owner=(int(np.floor(n/4000)),int(np.floor(e/4000)))
-		if owner not in self.datum:
-			owner=next(key for key in self.datum if key[0]*4000<=n<=(key[0]+1)*4000 and key[1]*4000<=e<=(key[1]+1)*4000)
-		return max(0.,self.datum[owner]-sample.bed)
+		return pack.depth_at(self.depth,self.datum,n,e)
 
 
 def ocean_lines(boundary):
@@ -156,16 +143,18 @@ def ray_fetch(coords, coverage, tree, ocean):
 	return fetch,bits
 
 
-def build(harbor=None,out=None,*,boundary=pack.BOUNDARY):
+def build(harbor=None,out=None,*,boundary=pack.BOUNDARY,depth_source=None):
 	harbor=Path(harbor or paths.processed_dir('harbor')).resolve()
 	out=Path(out or harbor/'sea').absolute()
 	resolved=out.resolve()
 	if resolved==harbor or resolved in harbor.parents or (resolved.is_relative_to(harbor) and resolved!=harbor/'sea'):
 		raise ValueError('output must be harbor/sea or a separate directory outside inputs')
+	if depth_source is not None and Path(depth_source).resolve()!=harbor and resolved.is_relative_to(Path(depth_source).resolve()):
+		raise ValueError('output must be outside the adopted depth source root')
 	if out.is_symlink() or (out.exists() and (not out.is_dir() or {p.name for p in out.iterdir()}-{'manifest.json','DIGEST',*pack.FILES}
 		or any(p.is_symlink() for p in out.iterdir()))):
 		raise ValueError('output contains files not owned by sea exporter')
-	inputs=Inputs(harbor)
+	inputs=Inputs(harbor,depth_source)
 	lattice={k:inputs.geoid[k] for k in pack.LATTICE_KEYS}
 	rows,cols=lattice['rows'],lattice['cols']
 	active=pack.active_nodes(inputs.mask)
@@ -199,7 +188,7 @@ def build(harbor=None,out=None,*,boundary=pack.BOUNDARY):
 			files={name:runtime_pack.sha(stage/name) for name in pack.FILES})
 		runtime_pack.write_json(stage/'manifest.json',manifest)
 		(stage/'DIGEST').write_text(runtime_pack.digest(stage,('manifest.json',*pack.FILES))+'\n',encoding='ascii')
-		pack.verify(stage,harbor,boundary=boundary)
+		pack.verify(stage,harbor,boundary=boundary,depth_source=depth_source)
 		out.mkdir(parents=True,exist_ok=True)
 		for name in (*pack.FILES,'manifest.json','DIGEST'):
 			shutil.copyfile(stage/name,out/name)

@@ -40,8 +40,71 @@ def weighted_exposure(bits):
 	return sum(((bits >> i) & 1).astype(float)*w for i,w in enumerate(WEIGHTS))/sum(WEIGHTS)
 
 
-def verify(directory, harbor=None, *, boundary=BOUNDARY):
+def datum_sources(harbor, index, depth_manifest, depth_source=None):
+	"""Resolve the datum sidecars of the verified depth set, without replacing harbor tiles.
+
+	An adopted depth manifest retains the candidate's logical tile-relative pins. An explicit
+	source root resolves those pins; the original harbor index still authenticates the original
+	datum chain, which adoption must not change. The logical names in the sea manifest stay
+	unchanged so the unfloored product is byte-identical.
+	"""
+	harbor = Path(harbor)
+	root = Path(depth_source) if depth_source is not None else harbor
+	pins = {}
+	for source in depth_manifest['sources']:
+		name = source['name']
+		if name.endswith('/depth_merged_navd88.json'):
+			if name in pins:
+				raise ValueError(f'{name}: duplicate depth source datum pin')
+			pins[name] = source['sha256']
+	entries = [entry for entry in index['tiles'] if entry['active']]
+	names = {f"tiles/{entry['id']}/depth_merged_navd88.json" for entry in entries}
+	# Legacy synthetic unfloored fixtures have no source list. A populated source inventory,
+	# or an explicit adopted source root, must account for every active tile exactly.
+	if (depth_source is not None or depth_manifest['sources']) and set(pins) != names:
+		raise ValueError('depth source datum pin inventory differs from active tiles')
+	datum, hashes = {}, {}
+	for entry in entries:
+		name = f"tiles/{entry['id']}/depth_merged_navd88.json"
+		index_pins = {p['file']: p['sha256'] for p in entry['outputs']}
+		original = runtime_pack.safe_file(harbor, name)
+		original_hash = runtime_pack.sha(original)
+		if index_pins.get(name) != original_hash:
+			raise ValueError(f'{name}: source hash mismatch in harbor tile index')
+		selected = runtime_pack.safe_file(root, name)
+		actual = runtime_pack.sha(selected)
+		if name in pins and actual != pins[name]:
+			raise ValueError(f'{name}: depth source datum hash mismatch')
+		metadata = runtime_pack.read_json(selected)
+		if root.resolve() != harbor.resolve():
+			before = runtime_pack.read_json(original)
+			for key in ('mllw_zero_navd88_m', 'datum_station', 'datum_epoch', 'datum_source'):
+				if metadata.get(key) != before.get(key):
+					raise ValueError(f'{name}: adopted datum conversion differs from original harbor ({key})')
+		offset = metadata.get('mllw_zero_navd88_m')
+		if type(offset) not in (int, float) or not np.isfinite(offset):
+			raise ValueError(f'{name}: invalid MLLW datum')
+		datum[(entry['i'], entry['j'])] = offset
+		hashes[name] = actual
+	return datum, hashes
+
+
+def depth_at(depth, datum, n, e):
+	sample = depth.sample(n, e)
+	if sample.kind != 'known':
+		return FLOAT_NODATA
+	# Same closed-square/half-open owner rule as the harbor depth builder.
+	owner = (int(np.floor(n/4000)), int(np.floor(e/4000)))
+	if owner not in datum:
+		owner = next(key for key in sorted(datum) if key[0]*4000 <= n <= (key[0]+1)*4000
+			and key[1]*4000 <= e <= (key[1]+1)*4000)
+	return max(0., datum[owner]-sample.bed)
+
+
+def verify(directory, harbor=None, *, boundary=BOUNDARY, depth_source=None):
 	"""Verify the pack; with harbor supplied also verify source bytes and exact runtime linkage."""
+	if depth_source is not None and harbor is None:
+		raise ValueError('depth source root requires a harbor for verification')
 	folder=Path(directory)
 	expected={'manifest.json','DIGEST',*FILES}
 	actual={p.name for p in folder.iterdir()}
@@ -96,9 +159,15 @@ def verify(directory, harbor=None, *, boundary=BOUNDARY):
 	if not np.isfinite(depth).all() or (depth[unused]!=FLOAT_NODATA).any() or ((depth<0)&(depth!=FLOAT_NODATA)).any():
 		raise ValueError('depth_cap.bin: invalid depth')
 	if harbor is not None:
+		from ferrydata.environment import pack as env_pack
 		harbor=Path(harbor)
 		index=runtime_pack.read_json(harbor/'index.json')
-		depth_manifest=runtime_pack.read_json(harbor/'env/depth/manifest.json')
+		depth_set=env_pack.load_depth(harbor/'env/depth')
+		depth_manifest=depth_set.manifest
+		if (depth_set.digest != manifest['environment_depth_digest'] or depth_manifest['region'] != 'harbor'
+			or {g['id'] for g in depth_set.grids} != {e['id'] for e in index['tiles'] if e['active']}):
+			raise ValueError('environment depth digest or grid inventory differs from sea pack and active harbor tiles')
+		datum, datum_hashes=datum_sources(harbor,index,depth_manifest,depth_source)
 		required={'index.json','runtime/manifest.json','runtime/DIGEST','runtime/geoid.json','runtime/geoid_cells.u8',
 			'env/depth/manifest.json','env/depth/DIGEST'}
 		for entry in index['tiles']:
@@ -109,7 +178,8 @@ def verify(directory, harbor=None, *, boundary=BOUNDARY):
 			raise ValueError('manifest.json: source inventory differs from active tiles and depth set')
 		for source in sources:
 			name=source['file']
-			if runtime_pack.sha(runtime_pack.safe_file(harbor,name))!=source['sha256']:
+			actual=datum_hashes[name] if name in datum_hashes else runtime_pack.sha(runtime_pack.safe_file(harbor,name))
+			if actual!=source['sha256']:
 				raise ValueError(f'{name}: source hash mismatch')
 		runtime=runtime_pack.verify(harbor/'runtime',harbor)
 		geoid=runtime_pack.read_json(harbor/'runtime/geoid.json')
@@ -121,6 +191,14 @@ def verify(directory, harbor=None, *, boundary=BOUNDARY):
 		mask=np.fromfile(harbor/'runtime/geoid_cells.u8',dtype=np.uint8).reshape(rows-1,cols-1)
 		if (~active_nodes(mask).ravel() & ~unused).any():
 			raise ValueError('fetch.bin: data outside active cells')
+		# The digest authenticates the bytes but cannot alone establish their relationship
+		# to the named adopted bed. Recheck every emitted cap against that verified grid.
+		wet=np.flatnonzero(~unused)
+		expected_depth=np.asarray([depth_at(depth_set,datum,
+			manifest['origin_north_m']+(k//cols)*250,manifest['origin_east_m']+(k%cols)*250)
+			for k in wet],dtype='<f4')
+		if not np.array_equal(depth[wet],expected_depth):
+			raise ValueError('depth_cap.bin: cap differs from verified depth set and MLLW conversion')
 		if runtime_pack.sha(boundary)!=manifest['boundary_sha256']:
 			raise ValueError(f'{boundary}: boundary hash mismatch')
 	return manifest
