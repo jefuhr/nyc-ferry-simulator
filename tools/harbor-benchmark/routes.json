@@ -1911,6 +1911,469 @@
       },
       "estimated_force_limit_n": 414034.7452260116,
       "workload_note": "90-second rendering/behaviour workload at the global peak shipped AIS presence minute, 243 vessels before own-vessel suppression; not a full arrival acceptance route"
+    },
+    {
+      "name": "rockaway",
+      "departure_stop": "23",
+      "arrival_stop": "88",
+      "arrival_blocked": false,
+      "date": "2024-10-10",
+      "minute": 847,
+      "vessel": "t-class",
+      "points": [
+        [
+          -6525.024042909493,
+          -1895.618299944666
+        ],
+        [
+          -8050.677205201386,
+          -2325.7456049264224
+        ],
+        [
+          -10400.677205201386,
+          -2575.7456049264224
+        ],
+        [
+          -14100.0,
+          224.2543950735776
+        ],
+        [
+          -14425.0,
+          924.2543950735776
+        ],
+        [
+          -14500.0,
+          1000.0
+        ],
+        [
+          -15075.0,
+          3725.0
+        ],
+        [
+          -15500.0,
+          4500.0
+        ],
+        [
+          -15300.0,
+          6650.0
+        ],
+        [
+          -14300.0,
+          9500.0
+        ],
+        [
+          -14073.913759065597,
+          11029.946185720566
+        ],
+        [
+          -13598.913759065597,
+          12879.946185720566
+        ],
+        [
+          -12798.913759065597,
+          13854.946185720566
+        ],
+        [
+          -12824.66016122163,
+          15574.314786774577
+        ]
+      ],
+      "required_spans": [
+        {
+          "id": "enc:0226041138B21C82",
+          "clearances": [
+            {
+              "category_codes": [
+                12
+              ],
+              "clearance_datum": "MHW",
+              "clearance_note": "vertical clearances are metres above MHW; horizontal clearance is the navigable width between fenders/piers",
+              "conversion_note": "MHW clearance retained; no span-specific MHW to NAVD88 conversion supplied",
+              "has_clearance": true,
+              "horizontal_clearance_m": null,
+              "id": "0226041138B21C82",
+              "information": "A traveling maintenance platform when in operation reduces vertical clearances by 4.5 meters/15 feet.",
+              "name": "Verrazano-Narrows Bridge",
+              "source": "NOAA ENC BRIDGE",
+              "underside_navd88_m": null,
+              "vertical_clearance_closed_m": null,
+              "vertical_clearance_m": 65.5,
+              "vertical_clearance_open_m": null
+            }
+          ],
+          "geometry_ne_m": {
+            "coordinates": [
+              [
+                [
+                  -10533.206,
+                  -2857.016
+                ],
+                [
+                  -10502.23,
+                  -2782.509
+                ],
+                [
+                  -10295.509,
+                  -2285.257
+                ],
+                [
+                  -10268.788,
+                  -2297.605
+                ],
+                [
+                  -10508.781,
+                  -2871.555
+                ],
+                [
+                  -10533.206,
+                  -2857.016
+                ]
+              ]
+            ],
+            "type": "Polygon"
+          }
+        },
+        {
+          "id": "enc:022634B9590F1C82",
+          "clearances": [
+            {
+              "category_codes": [
+                4
+              ],
+              "clearance_datum": "MHW",
+              "clearance_note": "vertical clearances are metres above MHW; horizontal clearance is the navigable width between fenders/piers",
+              "conversion_note": "MHW clearance retained; no span-specific MHW to NAVD88 conversion supplied",
+              "has_clearance": true,
+              "horizontal_clearance_m": 144.7,
+              "id": "022634B9590F1C82",
+              "information": null,
+              "name": "Gil Hodges Memorial Lift Bridge",
+              "source": "NOAA ENC BRIDGE",
+              "underside_navd88_m": null,
+              "vertical_clearance_closed_m": 16.7,
+              "vertical_clearance_m": 16.7,
+              "vertical_clearance_open_m": 46.3
+            }
+          ],
+          "geometry_ne_m": {
+            "coordinates": [
+              [
+                [
+                  -14275.445,
+                  11114.849
+                ],
+                [
+                  -14275.311,
+                  11115.12
+                ],
+                [
+                  -14271.034,
+                  11123.996
+                ],
+                [
+                  -14269.04,
+                  11128.151
+                ],
+                [
+                  -14262.937,
+                  11125.313
+                ],
+                [
+                  -14247.29,
+                  11118.042
+                ],
+                [
+                  -14167.37,
+                  11081.224
+                ],
+                [
+                  -14161.899,
+                  11078.701
+                ],
+                [
+                  -14132.504,
+                  11065.041
+                ],
+                [
+                  -14130.54,
+                  11064.132
+                ],
+                [
+                  -14117.179,
+                  11057.931
+                ],
+                [
+                  -14114.094,
+                  11056.495
+                ],
+                [
+                  -14107.314,
+                  11053.344
+                ],
+                [
+                  -14104.85,
+                  11052.197
+                ],
+                [
+                  -14099.036,
+                  11049.496
+                ],
+                [
+                  -14095.951,
+                  11048.069
+                ],
+                [
+                  -14092.932,
+                  11046.667
+                ],
+                [
+                  -14071.271,
+                  11036.601
+                ],
+                [
+                  -13978.212,
+                  10993.491
+                ],
+                [
+                  -13968.48,
+                  10988.98
+                ],
+                [
+                  -13959.858,
+                  10984.988
+                ],
+                [
+                  -13958.659,
+                  10984.427
+                ],
+                [
+                  -13951.091,
+                  10980.919
+                ],
+                [
+                  -13948.594,
+                  10979.764
+                ],
+                [
+                  -13945.898,
+                  10978.515
+                ],
+                [
+                  -13945.221,
+                  10978.201
+                ],
+                [
+                  -13941.981,
+                  10976.706
+                ],
+                [
+                  -13930.451,
+                  10971.354
+                ],
+                [
+                  -13926.256,
+                  10969.418
+                ],
+                [
+                  -13889.769,
+                  10952.514
+                ],
+                [
+                  -13872.802,
+                  10944.657
+                ],
+                [
+                  -13872.825,
+                  10928.789
+                ],
+                [
+                  -13887.573,
+                  10935.618
+                ],
+                [
+                  -13930.896,
+                  10955.894
+                ],
+                [
+                  -13934.78,
+                  10957.72
+                ],
+                [
+                  -13948.018,
+                  10963.912
+                ],
+                [
+                  -13951.369,
+                  10965.483
+                ],
+                [
+                  -13952.479,
+                  10966.002
+                ],
+                [
+                  -13955.042,
+                  10967.199
+                ],
+                [
+                  -13957.606,
+                  10968.405
+                ],
+                [
+                  -13960.114,
+                  10969.578
+                ],
+                [
+                  -13965.229,
+                  10971.973
+                ],
+                [
+                  -13974.617,
+                  10976.364
+                ],
+                [
+                  -13977.203,
+                  10977.579
+                ],
+                [
+                  -13983.894,
+                  10980.705
+                ],
+                [
+                  -14016.919,
+                  10996.164
+                ],
+                [
+                  -14076.931,
+                  11023.84
+                ],
+                [
+                  -14098.57,
+                  11033.737
+                ],
+                [
+                  -14102.21,
+                  11035.393
+                ],
+                [
+                  -14104.984,
+                  11036.668
+                ],
+                [
+                  -14107.836,
+                  11037.976
+                ],
+                [
+                  -14113.507,
+                  11040.567
+                ],
+                [
+                  -14117.491,
+                  11042.385
+                ],
+                [
+                  -14122.64,
+                  11044.738
+                ],
+                [
+                  -14136.877,
+                  11051.254
+                ],
+                [
+                  -14138.597,
+                  11052.044
+                ],
+                [
+                  -14170.557,
+                  11066.656
+                ],
+                [
+                  -14197.667,
+                  11079.059
+                ],
+                [
+                  -14275.445,
+                  11114.849
+                ]
+              ]
+            ],
+            "type": "Polygon"
+          }
+        }
+      ],
+      "rationale": "Estimated simulation test journey only, not navigation advice or a published service pattern. The requested Sunset Park/BAT departure is ineligible in the landing audit (0/700 for each hull, also in v0.5); Bay Ridge is the approved substitute (700/700 for each hull). North berth approach at Rockaway.",
+      "waypoint_provenance": {
+        "bridges_file_sha256": "9df8062f5dabc6ce437cede06056e9a64b2a67cd2f5822953724f45d735d155c",
+        "contacts_sha256": "9dbcb6567cf3c948e1ed530e29b61a87f4602ba80033cc960e5b7041992c98a7",
+        "runtime_digest": "08d0ec020560978ae476c50534fa5f780ab71feb343ac06f2682b8ebf3a1e7fc",
+        "depth_digest": "4d6f24eb5f61585b4793a86dc8776cd82eb0113d08c91049956d31f722dedce1",
+        "candidate_bed_below_navd88_m": -4.0,
+        "candidate_clearance_m": 25,
+        "bends": "authoring estimates from adopted depth raster; no GTFS route used",
+        "start_time": "Lowest estimated arrival current among 28 scenario days with at least 0.30 m simulated corridor UKC at every daily water-level knot, daytime departure/arrival, assuming 8 m/s mean progress.",
+        "approach_bed_below_navd88_m": -4.0,
+        "window": {
+          "date": "2024-10-10",
+          "minute": 847,
+          "arrival_minute": 899,
+          "estimated_arrival_current_mps": 0.012963833762295804,
+          "lowest_level_m": -0.5471033092807367
+        },
+        "estimated_travel_minutes": 52,
+        "daily_minimum_corridor_ukc_m": {
+          "2024-10-07": 0.34229262556282425,
+          "2024-10-08": 0.4104519127152151,
+          "2024-10-09": 0.44036887028345406,
+          "2024-10-10": 0.3991796364167657,
+          "2024-10-11": 0.28816126420405164,
+          "2024-10-12": 0.15559080673421333,
+          "2024-10-13": 0.05828105106124104,
+          "2025-01-13": -0.06114849146892065,
+          "2025-01-14": -0.14593335272929253,
+          "2025-01-15": -0.14824512932294365,
+          "2025-01-16": -0.0529129595958997,
+          "2025-01-17": -0.015654278719712256,
+          "2025-01-18": 0.07801759339460146,
+          "2025-01-19": 0.1565649018612736,
+          "2025-04-14": 0.07021638084219406,
+          "2025-04-15": 0.12191140195967387,
+          "2025-04-16": 0.09034370035960881,
+          "2025-04-17": 0.11038320065481022,
+          "2025-04-18": 0.18627223242943103,
+          "2025-04-19": 0.2566139557373792,
+          "2025-04-20": 0.21699776932405968,
+          "2025-07-14": 0.010581253153308712,
+          "2025-07-15": 0.0023804447850372945,
+          "2025-07-16": 0.020673849165974145,
+          "2025-07-17": 0.054126540699301895,
+          "2025-07-18": 0.07592573233103028,
+          "2025-07-19": 0.14076846609931826,
+          "2025-07-20": 0.1593341467787046
+        }
+      },
+      "corridor": {
+        "samples": 128973,
+        "missing_examples": [],
+        "zero_missing": true,
+        "highest_bed_navd88_m": -2.8459999561309814,
+        "minimum_day_under_keel_m": 0.3991796364167657,
+        "draft_m": 1.9,
+        "day": "2024-10-10"
+      },
+      "length_m": 24752.098846095665,
+      "estimated_force_limit_n": 414034.7452260116,
+      "arrival_face": {
+        "middle": [
+          -12834.898705158017,
+          15540.845812812673
+        ],
+        "normal": [
+          0.29252982675392636,
+          0.9562563989115669
+        ],
+        "segment_ids": [
+          603232866
+        ]
+      }
     }
   ]
 }

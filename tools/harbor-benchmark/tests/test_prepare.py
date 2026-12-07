@@ -35,3 +35,49 @@ def test_refresh_pins_preserves_reviewed_geometry_times_and_limits():
 	generated["routes"][0]["points"][1]=[9,9]
 	with pytest.raises(ValueError,match="waypoints differ"):
 		prepare.refresh_pins(reviewed, generated)
+
+
+def test_arrival_window_chooses_best_current_only_from_feasible_day_and_minute():
+	days = [
+		{"date":"a", "lowest_level_m":-2., "currents":[(600, .01)]},
+		{"date":"b", "lowest_level_m":-.3, "currents":[(360, .01), (600, .2), (700, .1)]},
+		{"date":"c", "lowest_level_m":-.3, "currents":[(700, .1)]},
+	]
+	# The 360 arrival would require a pre-window departure; the shallow day is refused.
+	result = prepare.choose_window(days, travel_minutes=180, minimum_level_m=-.7)
+	assert (result["date"],result["minute"],result["arrival_minute"]) == ("b",520,700)
+	with pytest.raises(ValueError,match="no feasible"):
+		prepare.choose_window(days, travel_minutes=180, minimum_level_m=1.)
+
+
+def test_corridor_minimum_uses_local_blend_and_every_knot():
+	from ferrydata.operational_depth import DayLevels, Gauge
+	import numpy as np
+	gauges = [
+		Gauge("north", 10., 0., list(range(0,86401,1800)), [1. if t!=43200 else -1. for t in range(0,86401,1800)]),
+		Gauge("outer", -10., 0., list(range(0,86401,1800)), [.0 if t!=43200 else -.5 for t in range(0,86401,1800)]),
+		Gauge("inner", -10., 10., list(range(0,86401,1800)), [.0 if t!=43200 else -.8 for t in range(0,86401,1800)]),
+	]
+	rule = dict(north_gauges=["north"], outer_gauge="outer", inner_gauge="inner",
+		transition_axis_ne=[1.,0.], transition_south_m=-5., transition_north_m=5., inlet_ne_m=[-10.,0.])
+	levels = DayLevels(gauges, (0.,86400.), rule)
+	samples = np.array([[0.,5.,-3.],[-10.,10.,-3.], [10.,0.,-4.]])
+	expected = min(levels.level(n,e,t)-bed-1.9 for n,e,bed in samples for t in (0.,43200.,86400.))
+	assert prepare.corridor_minimum(levels,samples,1.9) == pytest.approx(expected)
+	gauges[0].times = [0.,43200.,86400.]
+	gauges[0].values = [1.,-1.,1.]
+	with pytest.raises(ValueError, match="complete interpolated day"):
+		prepare.corridor_minimum(levels,samples,1.9)
+
+
+def test_rockaway_fixture_has_two_benchmark_cases_and_actual_north_berth():
+	root = Path(__file__).parents[1]
+	routes = json.loads((root/"routes.json").read_text())["routes"]
+	route = next(r for r in routes if r["name"]=="rockaway")
+	assert route["departure_stop"]=="23" and route["arrival_stop"]=="88"
+	assert route["arrival_face"]["segment_ids"] == [603232866]
+	assert route["corridor"]["zero_missing"] and route["corridor"]["minimum_day_under_keel_m"] >= .3
+	assert [s["id"] for s in route["required_spans"]] == ["enc:0226041138B21C82","enc:022634B9590F1C82"]
+	cases = [c for c in json.loads((root/"matrix.json").read_text())["scenarios"] if c["route"]=="rockaway"]
+	assert len(cases)==2 and {c["traffic"] for c in cases}=={False,True}
+	assert all(c["displays"] and c["render"]=="both" and c["duration"]==6000 for c in cases)
