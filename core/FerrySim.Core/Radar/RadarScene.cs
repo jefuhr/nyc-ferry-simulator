@@ -113,21 +113,15 @@ namespace FerrySim.Core.Radar
 				for (var s = 0; s < bridge.Spans.Count; s++) features.Add(new RadarFeature(Edges(bridge.Spans[s].Geometry), bridge.Spans[s].VerticalBounds.Maximum, bridge: true));
 				for (var p = 0; p < bridge.Piers.Count; p++) features.Add(new RadarFeature(Edges(bridge.Piers[p].Geometry), bridge.Piers[p].VerticalBounds.Maximum, bridge: true));
 			}
-			// Aids outside active coverage stay in the data but are never drawn (decision 0005): the same rule as the chartplotter's.
+			// Legitimate export-margin aids stay in source data, omitted by both radar and navigation; data faults throw.
 			var aids = new List<RadarTarget>(runtime.Aids.Count);
 			for (var i = 0; i < runtime.Aids.Count; i++)
 			{
-				var position = runtime.Aids[i].Position;
-				if (InCoverage(runtime.Coverage, position.North, position.East)) aids.Add(new RadarTarget(position.North, position.East, 2, 3, .55));
+				var aid = runtime.Aids[i];
+				if (runtime.TrySampleAidDatum(aid, out _))
+					aids.Add(new RadarTarget(aid.Position.North, aid.Position.East, 2, 3, .55));
 			}
 			return new RadarScene(features.ToArray(), aids.ToArray());
-		}
-		/// <summary>Inside any coverage polygon; a runtime without coverage geometry covers everything.</summary>
-		private static bool InCoverage(HarborGeometry coverage, double north, double east)
-		{
-			if (coverage == null || coverage.Polygons.Count == 0) return true;
-			for (var p = 0; p < coverage.Polygons.Count; p++) if (coverage.Polygons[p].Contains(north, east)) return true;
-			return false;
 		}
 		private static RadarSegment[] Edges(HarborGeometry geometry)
 		{

@@ -20,7 +20,8 @@ namespace FerrySim.Chartplotter.Tests
 		public static readonly HorizontalVector PierBPosition = new HorizontalVector(300, 1500);
 		public static readonly HorizontalVector PortBuoy = new HorizontalVector(-1800, -250);
 		public static readonly HorizontalVector StarboardBuoy = new HorizontalVector(-1800, 250);
-		public static readonly HorizontalVector OutsideAid = new HorizontalVector(5000, 5000);
+		// A legitimate exporter-margin aid, outside the 2500 m datum extent by 100 m on both axes.
+		public static readonly HorizontalVector OutsideAid = new HorizontalVector(2600, 2600);
 		/// <summary>Where the land block is split between two cells.</summary>
 		public const double SplitNorth = 1250;
 		public const int SoundingColumns = 20;

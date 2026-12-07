@@ -27,13 +27,6 @@ namespace FerrySim.Harbor.Tests.Integration.PlayMode
 		public const string Pier11StopId = "87";
 		public const string StGeorgeStopId = "137";
 
-		/// <summary>
-		/// A start 100 m inside the southern edge of covered water in the Upper Bay (15 m of water, 1.9 km from the nearest
-		/// contact), heading south: it leaves every depth grid and the datum lattice at north -8000 m.
-		/// </summary>
-		public const double CoverageEdgeNorth = -7900;
-		public const double CoverageEdgeEast = -3500;
-
 		public static string Repo => Path.GetFullPath(Path.Combine(Application.dataPath, "../.."));
 
 		public static void RequireData()
