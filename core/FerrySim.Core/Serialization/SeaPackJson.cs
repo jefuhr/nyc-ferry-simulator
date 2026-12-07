@@ -121,10 +121,11 @@ namespace FerrySim.Core.Serialization
 					if (runtime != null)
 					{
 						var lattice = runtime.Geoid;
-						if (runtime.Digest != runtimeDigest || runtime.EnvironmentDepthDigest != depthDigest ||
-							lattice == null || lattice.Rows != rows || lattice.Columns != columns ||
+						if (runtime.Digest != runtimeDigest || runtime.EnvironmentDepthDigest != depthDigest)
+							throw Error(manifestPath, "Sea pack runtime or environment depth digest mismatch.");
+						if (lattice == null || lattice.Rows != rows || lattice.Columns != columns ||
 							lattice.OriginNorth != north || lattice.OriginEast != east || lattice.CellSize != 250)
-							throw Error(manifestPath, "sea pack runtime, depth digest or lattice mismatch.");
+							throw Error(manifestPath, "Sea pack runtime coordinate frame or lattice mismatch.");
 					}
 					var bytes = new byte[Payloads.Length][];
 					for (var i = 0; i < streams.Length; i++)
