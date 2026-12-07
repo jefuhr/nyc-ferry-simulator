@@ -32,6 +32,9 @@ namespace FerrySim.Core.Env
 		private readonly double _offset;
 		private readonly double _coverageStart;
 		private readonly double _coverageEnd;
+		private readonly WaterLevelBlend _blend;
+		private readonly int _outerGauge, _innerGauge;
+		private readonly double _inletDn, _inletDe, _inletLengthSquared;
 		private double _levelTime = double.NaN;
 		private long _samples;
 		private long _timeHolds;
@@ -77,6 +80,19 @@ namespace FerrySim.Core.Env
 				_gauges[i] = gauges[i].Level;
 				_gaugeNorth[i] = gauges[i].North;
 				_gaugeEast[i] = gauges[i].East;
+			}
+
+			_blend = pack.WaterLevelBlend;
+			if (_blend != null)
+			{
+				for (var i = 0; i < gauges.Count; i++)
+				{
+					if (gauges[i].Id == _blend.OuterGauge) _outerGauge = i;
+					if (gauges[i].Id == _blend.InnerGauge) _innerGauge = i;
+				}
+				_inletDn = _gaugeNorth[_innerGauge] - _blend.InletNorth;
+				_inletDe = _gaugeEast[_innerGauge] - _blend.InletEast;
+				_inletLengthSquared = _inletDn * _inletDn + _inletDe * _inletDe;
 			}
 
 			ScenarioStartUtc = scenarioStartUtc.ToUniversalTime();
@@ -164,7 +180,25 @@ namespace FerrySim.Core.Env
 				_levelTime = packTime;
 			}
 
-			return InverseDistanceSquared.Blend(north, east, _gaugeNorth, _gaugeEast, _levels);
+			if (_blend == null)
+				return InverseDistanceSquared.Blend(north, east, _gaugeNorth, _gaugeEast, _levels);
+			var projected = north * _blend.AxisNorth + east * _blend.AxisEast;
+			if (projected >= _blend.North)
+				return InverseDistanceSquared.Blend(north, east, _gaugeNorth, _gaugeEast, _levels);
+			var progress = ((north - _blend.InletNorth) * _inletDn + (east - _blend.InletEast) * _inletDe) / _inletLengthSquared;
+			var fraction = SmoothStep(progress);
+			var southern = _levels[_outerGauge] + fraction * (_levels[_innerGauge] - _levels[_outerGauge]);
+			if (projected <= _blend.South) return southern;
+			var legacy = InverseDistanceSquared.Blend(north, east, _gaugeNorth, _gaugeEast, _levels);
+			var transition = SmoothStep((projected - _blend.South) / (_blend.North - _blend.South));
+			return southern + transition * (legacy - southern);
+		}
+
+		private static double SmoothStep(double x)
+		{
+			if (x <= 0) return 0;
+			if (x >= 1) return 1;
+			return x * x * (3 - 2 * x);
 		}
 
 		private double HeldPackTime(double time)

@@ -6,6 +6,7 @@ using System.Text;
 using FerrySim.Core.Env;
 using FerrySim.Core.Serialization;
 using NUnit.Framework;
+using Newtonsoft.Json.Linq;
 
 namespace FerrySim.Core.Tests.Env
 {
@@ -31,6 +32,31 @@ namespace FerrySim.Core.Tests.Env
 				Directory.CreateDirectory(directory);
 				return directory;
 			}
+		}
+
+		[Test]
+		public void SouthernWaterDomainKeepsAllExistingLandingLevelsBitIdenticalToLegacyBlend()
+		{
+			var folder = Path.Combine(Environment, "days", "2025-07-14");
+			var pack = EnvironmentPackJson.Load(folder);
+			Assert.That(pack.WaterLevelBlend, Is.Not.Null, "build this day with the optional tide domain first");
+			var legacy = new EnvironmentPack(pack.Region, pack.Date, pack.EpochUtc, pack.CoverageStart, pack.CoverageEnd,
+				pack.Depth, pack.CurrentStations, pack.WaterLevelStations, pack.WindStations, null, "", pack.CurrentField);
+			var a = new DataEnvironment(legacy, pack.EpochUtc);
+			var b = new DataEnvironment(pack, pack.EpochUtc);
+			var index = JObject.Parse(File.ReadAllText(Path.Combine(Environment, "..", "index.json")));
+			var checkedStops = 0;
+			foreach (var stop in index["stops"])
+			{
+				if ((string)stop["stop_id"] == "88") continue;
+				checkedStops++;
+				var n = (double)stop["north_m"];
+				var e = (double)stop["east_m"];
+				for (var t = -3600; t <= 90000; t += 360)
+					Assert.That(BitConverter.DoubleToInt64Bits(b.SampleWaterLevel(n, e, t)),
+						Is.EqualTo(BitConverter.DoubleToInt64Bits(a.SampleWaterLevel(n, e, t))), $"stop {stop["stop_id"]}, t={t}");
+			}
+			Assert.That(checkedStops, Is.EqualTo(24));
 		}
 
 		[Test]

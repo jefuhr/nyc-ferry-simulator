@@ -86,7 +86,7 @@ def harbor_fixture(tmp_path, monkeypatch):
 	def payload(name, data):
 		raw(env, name, json.dumps(data))
 	for station in ('8518750', '8519483', '8516945', '8516990', '8531680', '8517201'):
-		payload(f'station_{station}.json', {'stations': [dict(id=station, name=station, lat=40.7, lng=-74.015)]})
+		payload(f'station_{station}.json', {'stations': [dict(id=station, name=station, lat=40.645 if station == "8517201" else 40.7, lng=-73.8367 if station == "8517201" else -74.015)]})
 		payload(f'datums_{station}.json', {'datums': [] if station == '8519483' else [{'name': 'NAVD88'}]})
 	times = [(series.epoch(DAY) + timedelta(seconds=t)).strftime('%Y-%m-%d %H:%M') for t in range(-3600, 90001, 360)]
 	water = [dict(t=t, v='.5') for t in times]
@@ -121,7 +121,8 @@ def harbor_fixture(tmp_path, monkeypatch):
 	raw(env, f'events_REF_bin6_{DAY}.csv', event_header + ''.join(f'{t},4.6,{k},{v},45.0,225.0,6\n' for t, k, v in events))
 	raw(env, f'events_ACTX_bin1_{DAY}.csv', event_header + ''.join(f'{t},null,{k},{v * .6 if v > 0 else v * 1.12},30.0,210.0,1\n' for t, k, v in events))
 	# The CO-OPS listing tiles v1 read: NYHNEW's bins are heights above the seabed.
-	raw(listing, 'stations_currentpredictions.json', json.dumps(dict(stations=[dict(id='NYH1920', depthType='B'), dict(id='NYHNEW', depthType='S')])))
+	raw(listing, 'stations_currentpredictions.json', json.dumps(dict(stations=[dict(id='NYH1920', depthType='B'), dict(id='NYHNEW', depthType='S'), dict(id="n03020", lat=40.6064, lng=-74.038),
+		dict(id="ACT3621", lat=40.625702, lng=-74.054001), dict(id="NYH1905", lat=40.5622, lng=-73.9365)])))
 	env.save()
 	cal.save()
 	listing.save()
@@ -165,6 +166,8 @@ def test_the_harbor_day_lists_the_tiles_stations_once_without_the_weak_ones_and_
 	assert main(['build', '--region', 'harbor', '--days', DAY]) == 0
 	metadata = json.loads((harbor_fixture / 'env' / 'days' / DAY / 'manifest.json').read_text())
 	assert 'field_digest' not in metadata
+	assert metadata["water_level_blend"]["outer_gauge"] == "8531680"
+	assert metadata["water_level_blend"]["inner_gauge"] == "8517201"
 	assert [s['id'] for s in metadata['current_stations']] == ['ACTX', 'NYH1920', 'NYHNEW']
 	assert next(s for s in metadata['current_stations'] if s['id'] == 'NYHNEW')['source'] == f'currents_NYHNEW_week_{DAY}.csv'
 	assert next(s for s in metadata['current_stations'] if s['id'] == 'NYH1920')['source'] == f'NYH1920_{DAY}.csv'
@@ -253,3 +256,20 @@ def test_southern_gauges_dominate_rockaway_and_battery_is_exact():
 	weight = 1 / lower_bay
 	assert weight[selected.index("8531680")] / sum(weight) > .5
 	assert np.sum((coords - geodesy.to_local(*positions["8518750"])) ** 2, axis=1)[0] == 0
+
+
+def test_southern_waterbody_projection_and_narrows_transition():
+	from ferrydata.environment import water_blend
+	rule = dict(transition_axis_ne=[1., 0.], transition_south_m=-2000., transition_north_m=2000.,
+		inlet_ne_m=[-5000., 0.], outer_gauge="outer", inner_gauge="inner")
+	ids = ["legacy", "outer", "inner"]
+	gn, ge, values = [5000., -5000., -5000.], [0., 0., 10000.], [30., 1., 3.]
+	from ferrydata.operational_depth import blend
+	assert water_blend.level(rule, ids, -5000., 5000., gn, ge, values) == 2.
+	assert water_blend.level(rule, ids, -5000., 0., gn, ge, values) == 1.
+	assert water_blend.level(rule, ids, -5000., 10000., gn, ge, values) == 3.
+	for n in (2000., 3000., 5000.):
+		assert water_blend.level(rule, ids, n, 5000., gn, ge, values).hex() == blend(n, 5000., gn, ge, values).hex()
+	for n in (-2000., 2000.):
+		assert abs(water_blend.level(rule, ids, n-.001, 5000., gn, ge, values) -
+			water_blend.level(rule, ids, n+.001, 5000., gn, ge, values)) < 1e-4

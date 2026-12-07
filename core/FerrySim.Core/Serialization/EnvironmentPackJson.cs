@@ -211,6 +211,25 @@ namespace FerrySim.Core.Serialization
 			var gaugeNodes = manifest.Objects("water_level_stations");
 			var windNodes = manifest.Objects("wind_stations");
 			var notes = manifest.Texts("notes");
+			var blendNode = manifest.OptionalObject("water_level_blend");
+			WaterLevelBlend waterLevelBlend = null;
+			if (blendNode != null)
+			{
+				var axis = blendNode.Numbers("transition_axis_ne");
+				var inlet = blendNode.Numbers("inlet_ne_m");
+				if (axis.Count != 2 || inlet.Count != 2)
+					throw blendNode.Error("transition_axis_ne", "axis and inlet must be north/east pairs.");
+				try
+				{
+					waterLevelBlend = new WaterLevelBlend(axis[0], axis[1], blendNode.Number("transition_south_m"),
+						blendNode.Number("transition_north_m"), inlet[0], inlet[1], blendNode.Text("outer_gauge"), blendNode.Text("inner_gauge"));
+				}
+				catch (ArgumentException ex)
+				{
+					throw blendNode.Error("water_level_blend", ex.Message);
+				}
+				blendNode.Finish();
+			}
 			manifest.Finish();
 
 			var currentRows = Rows(dayFolder, 0, series[0], EnvironmentPackCsv.CurrentsHeader, currentNodes);
@@ -274,7 +293,7 @@ namespace FerrySim.Core.Serialization
 
 			try
 			{
-				return new EnvironmentPack(region, date, epoch, coverage[0], coverage[1], depth, currents, gauges, winds, notes, computed, field);
+				return new EnvironmentPack(region, date, epoch, coverage[0], coverage[1], depth, currents, gauges, winds, notes, computed, field, waterLevelBlend);
 			}
 			catch (ArgumentException exception)
 			{
