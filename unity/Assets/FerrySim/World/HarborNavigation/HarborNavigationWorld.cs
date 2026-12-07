@@ -25,6 +25,9 @@ namespace FerrySim.World.HarborNavigation
 		private readonly Dictionary<(int North, int East), NavigationAnchor> _regions = new Dictionary<(int North, int East), NavigationAnchor>();
 		// A rendering estimate: at most 1 km per horizontal axis from each cell centre.
 		private const double RegionSize = 2000;
+		// The runtime payload does not carry the tile index. Match ferrydata.tiles.MARGIN_M
+		// (the ABI in decision 0006); real-pack tests compare this to index.json:margin_m.
+		public const double ExportTileMarginMetres = 250;
 		private IWaterSurface _water;
 		private Atmosphere _atmosphere;
 		private VesselSimulationRunner _runner;
@@ -91,9 +94,9 @@ namespace FerrySim.World.HarborNavigation
 			{
 				if (!pack.Geoid.TrySample(aid.Position.North, aid.Position.East, out var datum))
 				{
-					// The export retains chart features in the tile margins. Only those beyond the lattice's
-					// rectangle may be omitted visually; an in-bounds masked hole remains a data fault.
-					if (OutsideDatumBounds(pack.Geoid, aid.Position))
+					// The export retains chart features in the tile margins. Only those immediately beyond
+					// the lattice rectangle may be omitted; masked holes and misplaced aids remain data faults.
+					if (WithinExportMarginOutsideDatumBounds(pack.Geoid, aid.Position))
 					{
 						_omittedAidIds.Add(aid.Id);
 						continue;
@@ -123,12 +126,17 @@ namespace FerrySim.World.HarborNavigation
 			Tick(0, null, SelectedStopId, atmosphere != null && atmosphere.Sun != null && atmosphere.Sun.IsNight, 0);
 		}
 
-		private static bool OutsideDatumBounds(HarborGeoidLattice geoid, HorizontalVector position)
+		private static bool WithinExportMarginOutsideDatumBounds(HarborGeoidLattice geoid, HorizontalVector position)
 		{
-			var row = (position.North - geoid.OriginNorth) / geoid.CellSize;
-			var column = (position.East - geoid.OriginEast) / geoid.CellSize;
-			return !double.IsNaN(row) && !double.IsInfinity(row) && !double.IsNaN(column) && !double.IsInfinity(column)
-				&& (row < 0 || row > geoid.Rows - 1 || column < 0 || column > geoid.Columns - 1);
+			if (double.IsNaN(position.North) || double.IsInfinity(position.North) ||
+				double.IsNaN(position.East) || double.IsInfinity(position.East)) return false;
+			var endNorth = geoid.OriginNorth + (geoid.Rows - 1) * geoid.CellSize;
+			var endEast = geoid.OriginEast + (geoid.Columns - 1) * geoid.CellSize;
+			var northOutside = Math.Max(geoid.OriginNorth - position.North, position.North - endNorth);
+			var eastOutside = Math.Max(geoid.OriginEast - position.East, position.East - endEast);
+			// The exporter expands each tile by the margin on each axis, including square corners.
+			var outside = Math.Max(northOutside, eastOutside);
+			return outside > 0 && outside <= ExportTileMarginMetres;
 		}
 
 		public void Follow(VesselSimulationRunner runner, Camera camera) { _runner = runner; _camera = camera; }

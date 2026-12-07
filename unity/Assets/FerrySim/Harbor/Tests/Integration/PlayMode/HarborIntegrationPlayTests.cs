@@ -28,11 +28,11 @@ namespace FerrySim.Harbor.Tests.Integration.PlayMode
 			var runner = bootstrap.Runner;
 			runner.RecordRuns = false;
 			var catalog = services.HarborCatalog;
-			Assert.That(catalog.Landings.Count, Is.EqualTo(24));
+			Assert.That(catalog.Landings.Count, Is.EqualTo(25));
 			Assert.That(catalog.Days.Count, Is.EqualTo(28));
 			Assert.That(services.Navigation, Is.Not.Null);
-			Assert.That(services.Navigation.Barges.Count, Is.EqualTo(28), "one rigid barge per structure, resident before any run");
-			Assert.That(services.Navigation.Aids.Count, Is.EqualTo(285), "the drawn aids; the two boundary aids stay undrawn");
+			Assert.That(services.Navigation.Barges.Count, Is.EqualTo(29), "one rigid barge per structure, resident before any run");
+			Assert.That(services.Navigation.Aids.Count, Is.EqualTo(437), "the drawn aids; the eight boundary aids stay undrawn");
 			Assert.That(services.Traffic, Is.Not.Null);
 			Assert.That(services.Water.Current, Is.Null, "before the first run the water is the datum alone");
 			Assert.That(services.Patches.Count, Is.Zero);
