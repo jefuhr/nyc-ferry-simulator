@@ -36,9 +36,10 @@ This record fixes the interfaces the parallel tasks build against. It amends the
 
 ### The sea model
 
-- **Wind sea.** A sum of cosine components per 600 s epoch of pack time, with parameters from the day's mean wind and phases from an integer hash. Two epochs are blended so a wind shift never jumps the surface. Height is fetch-limited at each node of the 250 m lattice and capped by depth.
+- **Wind sea.** A sum of cosine components per 600 s epoch of pack time, with parameters from the day's mean wind and phases from an integer hash. Two epochs are blended so a wind shift never jumps the surface. Height is fetch-limited at each node of the 250 m lattice and capped by depth. The wavelengths sit around the fetch-limited peak, with none shorter than 3 m (model `wind-swell/2`).
 - **Swell.** A separate long-period term scaled by ocean exposure. It has no measured source; its constants are estimates.
 - **Wakes.** A Kelvin wedge behind each moving traffic vessel, built from the traffic replay's own positions at fixed time knots. Any culling must give the same bits as the unculled sum.
+- **The wake model holds only what the wake texture can draw** (model `wind-swell-wake/3`). Its shortest wave is tied to the 1.5625 m texel: no weight below 3 texels, full weight from 5. The phase is continuous along the track when a vessel changes speed. A hull slower than about 5 knots therefore makes no wake.
 - **All constants are labelled estimates** until crew feedback or measurements replace them.
 
 ### The sea pack (`ferrysim-harbor-sea/1`)
@@ -56,8 +57,10 @@ This record fixes the interfaces the parallel tasks build against. It amends the
 
 - **`IWaterSurface.EllipsoidalHeight` stays the still water:** datum plus tide. It never includes waves. The own vessel's wave motion reaches its transform only through the pose's `Down`, roll and pitch.
 - **The 1 cm vessel and barge alignment and the 2 cm surface rules apply to the still water.**
-- **The drawn wind sea and swell stay within 2 cm of `ISeaSurface.Elevation`** in the near field. Drawn wakes stay within 5 cm.
-- **Waves are drawn in a near field around the camera** and fade to zero amplitude at its edge. Beyond it the water is the tide surface with shaded ripples only.
+- **The drawn wind sea and swell stay within 2 cm of `ISeaSurface.Elevation` around the own ship** (owner's decision, 2026-12-07). A 0.5 m patch follows the drawn hull, live and in replay. Every wave is drawn at full height within 20 m of midships, which holds both hulls' waterlines plus 5 m at any heading. The patch blends into the surrounding water by 25 m.
+- **Everywhere else the drawn waves are visual only.** A 1 m to 8 m mesh cannot carry 3 m to 5 m waves, and a mesh that could costs 6 ms to 14 ms a frame. The measured difference from the core is recorded, not asserted: at 12 m/s over 15 km it is up to 20 cm at 50 m, 47 cm at 150 m and 72 cm at 400 m. No test may claim a parity the player does not have.
+- **Drawn wakes stay within 5 cm of the core** wherever the sea is drawn at full amplitude, at texel centres and between them.
+- **Waves are drawn in a near field around the camera** and fade to zero amplitude at its edge. Beyond it the water is the tide surface with shaded ripples only, roughened by the wind in shading.
 - **Drawn water moves with simulation time,** not engine time, so it stops when the simulation is paused.
 - **Traffic hulls and landing barges may bob visually.** That never changes a contact, a clearance or a start pose.
 - **Per-frame updates still allocate nothing,** and the visual water still never supplies depth.
@@ -67,6 +70,10 @@ This record fixes the interfaces the parallel tasks build against. It amends the
 - **The tile grid is no longer square.** Rows run from −5 to 3 and columns from −2 to 4, 63 candidate tiles, with the origin, the 4 km size and the 250 m margin unchanged.
 - **Stop 88, Rockaway, is a simulator stop.** Its crew slip fixes move into the stop list.
 - **The build is from the pinned raw inputs.** The October 22 transit feed pin already holds stop 88, so the feed is not re-pinned. New inputs for the new area (chart cells, tide gauges, current stations) are added to the manifests.
+- **Water levels use two domains.** North of a transition at the Narrows the level is the v0.5 three-gauge blend, bit for bit, so no existing landing changed. South of it only Sandy Hook and North Channel contribute. The day manifest carries the rule as the optional `water_level_blend` object; a pack without it behaves as before. Tide timing at Rockaway has no local gauge behind it: against published offsets for Canarsie and Mill Basin the median error is 12 to 18 minutes and the worst 42.
+- **The operational depth floor is rebuilt by the same method on the larger harbor.** All 29 earlier depth grids are byte-identical to v0.5. It lowers 45 cells in the Rockaway tile.
+- **A navigation aid outside the datum bounds is left out only within the 250 m tile margin.** Farther out, or with a non-finite position, it is a data fault. The radar and the navigation world share the rule.
+- **The chart pack limit is 40,000,000 bytes, provisionally,** until memory and release size are measured with the full skyline.
 - **The budgets of 0004 stand** until measured on the larger harbor: peak process memory under 2,000,000,000 bytes, no streaming frame over 20 ms, first full view within 3 s. The frame tail already fails on `main` (issue #3); this work must add no new failing frames against the same benchmark.
 
 ### Ownership
