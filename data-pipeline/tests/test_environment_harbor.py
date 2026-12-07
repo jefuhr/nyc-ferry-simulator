@@ -168,6 +168,7 @@ def test_the_harbor_day_lists_the_tiles_stations_once_without_the_weak_ones_and_
 	assert 'field_digest' not in metadata
 	assert metadata["water_level_blend"]["outer_gauge"] == "8531680"
 	assert metadata["water_level_blend"]["inner_gauge"] == "8517201"
+	assert metadata["water_level_blend"]["north_gauges"] == ["8518750", "8516945", "8516990"]
 	assert [s['id'] for s in metadata['current_stations']] == ['ACTX', 'NYH1920', 'NYHNEW']
 	assert next(s for s in metadata['current_stations'] if s['id'] == 'NYHNEW')['source'] == f'currents_NYHNEW_week_{DAY}.csv'
 	assert next(s for s in metadata['current_stations'] if s['id'] == 'NYH1920')['source'] == f'NYH1920_{DAY}.csv'
@@ -261,15 +262,15 @@ def test_southern_gauges_dominate_rockaway_and_battery_is_exact():
 def test_southern_waterbody_projection_and_narrows_transition():
 	from ferrydata.environment import water_blend
 	rule = dict(transition_axis_ne=[1., 0.], transition_south_m=-2000., transition_north_m=2000.,
-		inlet_ne_m=[-5000., 0.], outer_gauge="outer", inner_gauge="inner")
-	ids = ["legacy", "outer", "inner"]
-	gn, ge, values = [5000., -5000., -5000.], [0., 0., 10000.], [30., 1., 3.]
+		inlet_ne_m=[-5000., 0.], outer_gauge="outer", inner_gauge="inner", north_gauges=["legacy", "legacy2"])
+	ids = ["legacy", "legacy2", "outer", "inner"]
+	gn, ge, values = [5000., 7000., -5000., -5000.], [0., 10000., 0., 10000.], [30., 13., 1., 3.]
 	from ferrydata.operational_depth import blend
 	assert water_blend.level(rule, ids, -5000., 5000., gn, ge, values) == 2.
 	assert water_blend.level(rule, ids, -5000., 0., gn, ge, values) == 1.
 	assert water_blend.level(rule, ids, -5000., 10000., gn, ge, values) == 3.
 	for n in (2000., 3000., 5000.):
-		assert water_blend.level(rule, ids, n, 5000., gn, ge, values).hex() == blend(n, 5000., gn, ge, values).hex()
+		assert water_blend.level(rule, ids, n, 5000., gn, ge, values).hex() == blend(n, 5000., gn[:2], ge[:2], values[:2]).hex()
 	for n in (-2000., 2000.):
 		assert abs(water_blend.level(rule, ids, n-.001, 5000., gn, ge, values) -
 			water_blend.level(rule, ids, n+.001, 5000., gn, ge, values)) < 1e-4

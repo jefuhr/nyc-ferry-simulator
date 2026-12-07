@@ -9,10 +9,13 @@ def validate(rule, stations):
 		raise ValueError("invalid water-level blend domain")
 	lookup = {s["id"]: s for s in stations}
 	outer, inner = rule["outer_gauge"], rule["inner_gauge"]
-	if outer == inner or outer not in lookup or inner not in lookup:
-		raise ValueError("water-level blend needs both named gauges")
+	north = rule["north_gauges"]
+	all_ids = [outer, inner, *north]
+	if not north or len(set(all_ids)) != len(all_ids) or set(all_ids) != set(lookup):
+		raise ValueError("water-level blend gauge domains must cover the pack exactly")
 	s = lookup[inner]
-	if (s["north_m"] - inlet[0])**2 + (s["east_m"] - inlet[1])**2 <= 1e-12:
+	dn, de = s["north_m"] - inlet[0], s["east_m"] - inlet[1]
+	if not math.isfinite(dn*dn+de*de) or dn*dn+de*de <= 1e-12:
 		raise ValueError("water-level blend inlet and inner gauge must be distinct")
 
 
@@ -34,7 +37,8 @@ def harbor_rule(current_stations, water_stations):
 	axis = np.array([delta[1], -delta[0]])
 	axis /= np.linalg.norm(axis)
 	return dict(transition_axis_ne=axis.tolist(), transition_south_m=float(axis @ narrows),
-		transition_north_m=float(axis @ bay_ridge), inlet_ne_m=inlet.tolist(), outer_gauge="8531680", inner_gauge="8517201")
+		transition_north_m=float(axis @ bay_ridge), inlet_ne_m=inlet.tolist(), outer_gauge="8531680", inner_gauge="8517201",
+		north_gauges=["8518750", "8516945", "8516990"])
 
 
 def smoothstep(x):
@@ -55,6 +59,11 @@ def combine(rule, ids, north, east, gn, ge, values, legacy):
 	progress = ((north-inlet_n)*dn + (east-inlet_e)*de)/(dn*dn+de*de)
 	fraction = smoothstep(progress)
 	southern = values[outer] + fraction*(values[inner]-values[outer])
+	if np.isscalar(fraction):
+		if fraction <= 0.: southern = values[outer]
+		elif fraction >= 1.: southern = values[inner]
+	else:
+		southern = np.where(fraction <= 0., values[outer], np.where(fraction >= 1., values[inner], southern))
 	transition = smoothstep((projected-rule["transition_south_m"])/(rule["transition_north_m"]-rule["transition_south_m"]))
 	if np.isscalar(projected):
 		if projected >= rule["transition_north_m"]: return legacy
@@ -66,5 +75,8 @@ def combine(rule, ids, north, east, gn, ge, values, legacy):
 
 def level(rule, ids, north, east, gn, ge, values):
 	from ferrydata.operational_depth import blend
-	legacy = blend(north, east, gn, ge, values)
-	return combine(rule, ids, north, east, gn, ge, values, legacy) if rule is not None else legacy
+	if rule is None:
+		return blend(north, east, gn, ge, values)
+	northern = [ids.index(sid) for sid in rule["north_gauges"]]
+	legacy = blend(north, east, [gn[i] for i in northern], [ge[i] for i in northern], [values[i] for i in northern])
+	return combine(rule, ids, north, east, gn, ge, values, legacy)

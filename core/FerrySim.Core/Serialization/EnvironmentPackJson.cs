@@ -222,7 +222,7 @@ namespace FerrySim.Core.Serialization
 				try
 				{
 					waterLevelBlend = new WaterLevelBlend(axis[0], axis[1], blendNode.Number("transition_south_m"),
-						blendNode.Number("transition_north_m"), inlet[0], inlet[1], blendNode.Text("outer_gauge"), blendNode.Text("inner_gauge"));
+						blendNode.Number("transition_north_m"), inlet[0], inlet[1], blendNode.Text("outer_gauge"), blendNode.Text("inner_gauge"), blendNode.Texts("north_gauges"));
 				}
 				catch (ArgumentException ex)
 				{

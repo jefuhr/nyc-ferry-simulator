@@ -8,7 +8,7 @@ namespace FerrySim.Core.Env
 	public sealed class WaterLevelBlend
 	{
 		public WaterLevelBlend(double axisNorth, double axisEast, double south, double north, double inletNorth, double inletEast,
-			string outerGauge, string innerGauge)
+			string outerGauge, string innerGauge, IReadOnlyList<string> northGauges)
 		{
 			if (!SeriesTime.IsFinite(axisNorth) || !SeriesTime.IsFinite(axisEast) ||
 				Math.Abs(axisNorth * axisNorth + axisEast * axisEast - 1) > 1e-9 ||
@@ -24,6 +24,13 @@ namespace FerrySim.Core.Env
 			InletEast = inletEast;
 			OuterGauge = outerGauge;
 			InnerGauge = innerGauge;
+			if (northGauges == null || northGauges.Count == 0)
+				throw new ArgumentException("Water-level blend needs northern gauges.");
+			var seen = new HashSet<string>(StringComparer.Ordinal) { outerGauge, innerGauge };
+			foreach (var id in northGauges)
+				if (string.IsNullOrEmpty(id) || !seen.Add(id))
+					throw new ArgumentException("Water-level blend gauge sets must be distinct and nonempty.");
+			NorthGauges = Array.AsReadOnly(new List<string>(northGauges).ToArray());
 		}
 		public double AxisNorth { get; }
 		public double AxisEast { get; }
@@ -33,6 +40,7 @@ namespace FerrySim.Core.Env
 		public double InletEast { get; }
 		public string OuterGauge { get; }
 		public string InnerGauge { get; }
+		public IReadOnlyList<string> NorthGauges { get; }
 	}
 
 	/// <summary>
@@ -121,11 +129,14 @@ namespace FerrySim.Core.Env
 			{
 				var outer = Array.FindIndex(_waterLevels, g => g.Id == waterLevelBlend.OuterGauge);
 				var inner = Array.FindIndex(_waterLevels, g => g.Id == waterLevelBlend.InnerGauge);
-				if (outer < 0 || inner < 0)
-					throw new ArgumentException("Water-level blend needs both named gauges in the pack.");
+				if (outer < 0 || inner < 0 || _waterLevels.Length != waterLevelBlend.NorthGauges.Count + 2)
+					throw new ArgumentException("Water-level blend gauge domains must cover the pack exactly.");
+				foreach (var id in waterLevelBlend.NorthGauges)
+					if (Array.FindIndex(_waterLevels, g => g.Id == id) < 0)
+						throw new ArgumentException("Water-level blend names a missing northern gauge.");
 				var dn = _waterLevels[inner].North - waterLevelBlend.InletNorth;
 				var de = _waterLevels[inner].East - waterLevelBlend.InletEast;
-				if (!(dn * dn + de * de > 1e-12))
+				if (!(dn * dn + de * de > 1e-12) || !SeriesTime.IsFinite(dn * dn + de * de))
 					throw new ArgumentException("Water-level blend inlet and inner gauge must be distinct.");
 			}
 			WaterLevelBlend = waterLevelBlend;

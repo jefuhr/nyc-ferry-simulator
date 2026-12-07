@@ -80,7 +80,7 @@ FIELD_PARAMETERS = dict(cell_m='number', computation_north_m=['number'], computa
 FIELD = dict(format='text', region='text', method='text', stations=[FIELD_STATION], grids=[FIELD_GRID], parameters=FIELD_PARAMETERS,
 	sources=[SOURCE], notes=['text'])
 WATER_LEVEL_BLEND = dict(transition_axis_ne=["number"], transition_south_m="number", transition_north_m="number",
-	inlet_ne_m=["number"], outer_gauge="text", inner_gauge="text")
+	inlet_ne_m=["number"], outer_gauge="text", inner_gauge="text", north_gauges=["text"])
 OPTIONAL = {id(SOURCE): {'note': 'nullable-text'}, id(DAY): {'field_digest': 'hex', 'water_level_blend': WATER_LEVEL_BLEND}, id(CURRENT_STATION): {'derivation': DERIVATION}}
 
 FIELD_FORMAT = 'ferrysim-env-field/1'

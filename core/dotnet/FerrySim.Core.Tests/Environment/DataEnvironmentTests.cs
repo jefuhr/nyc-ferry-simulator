@@ -133,13 +133,14 @@ namespace FerrySim.Core.Tests.Env
 		{
 			var gauges = new[] {
 				PackFixtures.Gauge("legacy", 5000, 0, t => 30.0),
+				PackFixtures.Gauge("legacy2", 7000, 10000, t => 13.0),
 				PackFixtures.Gauge("outer", -5000, 0, t => 1.0),
 				PackFixtures.Gauge("inner", -5000, 10000, t => 3.0)
 			};
 			var depth = PackFixtures.Depth(20, PackFixtures.FlatGrid("g", -10000, -10000, 10000, 3, 3, -5));
 			var oldPack = new EnvironmentPack(PackFixtures.Region, PackFixtures.Date, PackFixtures.Epoch,
-				PackFixtures.CoverageStart, PackFixtures.CoverageEnd, depth, new[] { StillWater }, gauges, new[] { StillAir }, null, "");
-			var rule = new WaterLevelBlend(1, 0, -2000, 2000, -5000, 0, "outer", "inner");
+				PackFixtures.CoverageStart, PackFixtures.CoverageEnd, depth, new[] { StillWater }, new[] { gauges[0], gauges[1] }, new[] { StillAir }, null, "");
+			var rule = new WaterLevelBlend(1, 0, -2000, 2000, -5000, 0, "outer", "inner", new[] { "legacy", "legacy2" });
 			var newPack = new EnvironmentPack(PackFixtures.Region, PackFixtures.Date, PackFixtures.Epoch,
 				PackFixtures.CoverageStart, PackFixtures.CoverageEnd, depth, new[] { StillWater }, gauges, new[] { StillAir }, null, "", null, rule);
 			var old = new DataEnvironment(oldPack, PackFixtures.Epoch);

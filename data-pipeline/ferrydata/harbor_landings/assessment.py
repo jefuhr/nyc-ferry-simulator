@@ -122,7 +122,8 @@ class PreparedFootprint:
 			return float(np.min(od.series_value(g.times, g.values, held) - self.bed))
 		weights, total = np.zeros(self.bed.shape), np.zeros(self.bed.shape)
 		at = np.full(self.bed.shape, np.nan)
-		for g in levels.gauges:
+		north_gauges = levels.gauges if levels.water_level_blend is None else [next(g for g in levels.gauges if g.id == sid) for sid in levels.water_level_blend["north_gauges"]]
+		for g in north_gauges:
 			value = od.series_value(g.times, g.values, held)
 			dn, de = self.north - g.north_m, self.east - g.east_m
 			squared = dn * dn + de * de
