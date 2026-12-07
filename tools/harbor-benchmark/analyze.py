@@ -190,13 +190,17 @@ def streaming(frames, events, stress=False):
 		'note': 'every event frame from first full view until the next accepted Start is gated, including berth/turn/return frames; preparation is reported separately, no stall subtraction; ±2 windows retained; complete queue/unload coverage must also be proven'}
 
 
+# Installed-player peak memory budget (owner's decision, 2026-12-07; was 2,000,000,000).
+MEMORY_LIMIT_BYTES = 4000000000
+
+
 def memory(samples, os_peak):
 	values = [int(r['system_used_bytes']) for r in samples if int(r.get('system_used_bytes') or 0) > 0]
 	steady = [int(r['system_used_bytes']) for r in samples if r.get('phase') == 'drive' and int(r.get('system_used_bytes') or 0) > 0]
 	peak = max(values, default=0)
-	verdict = 'fail' if max(peak, os_peak) >= 2000000000 else ('unverified' if not peak or not os_peak else 'pass')
+	verdict = 'fail' if max(peak, os_peak) >= MEMORY_LIMIT_BYTES else ('unverified' if not peak or not os_peak else 'pass')
 	return {'verdict': verdict, 'system_used_peak_bytes': peak, 'os_peak_rss_bytes': os_peak,
-		'steady_system_used_peak_bytes': max(steady, default=None), 'limit_bytes': 2000000000,
+		'steady_system_used_peak_bytes': max(steady, default=None), 'limit_bytes': MEMORY_LIMIT_BYTES,
 		'note': 'complete process OS peak includes launch/preparation; profiler coverage starts before the first scene'}
 
 

@@ -46,7 +46,7 @@ The harbor's terrain, and later its skyline, stream as **local 3D Tiles** that `
   - builds the pipeline's 3D Tiles writer and its validation first, starting from the spike's Python tooling in `tools/spikes/world-streaming/`;
   - then the harbor scene, the packaging step and a streaming end-to-end test from Wall St to St. George, Astoria and Soundview with no load screen.
 - **Budgets to test against:**
-  - peak process memory under 2 GB (2,000,000,000 bytes) in the installed player;
+  - peak process memory under 4 GB (4,000,000,000 bytes) in the installed player (raised from 2 GB by 0006 on 2026-12-07);
   - no frame with a streaming event over 20 ms at 1x;
   - the first full view within 3 s of a scenario start.
 

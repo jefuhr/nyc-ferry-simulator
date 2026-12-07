@@ -74,7 +74,8 @@ This record fixes the interfaces the parallel tasks build against. It amends the
 - **The operational depth floor is rebuilt by the same method on the larger harbor.** All 29 earlier depth grids are byte-identical to v0.5. It lowers 45 cells in the Rockaway tile.
 - **A navigation aid outside the datum bounds is left out only within the 250 m tile margin.** Farther out, or with a non-finite position, it is a data fault. The radar and the navigation world share the rule.
 - **Size limits rise with the measured harbor** (owner's decision, 2026-12-07): each download 650,000,000 bytes (measured 583,906,246 for Mac and 526,643,926 for Windows), the skyline 120,000,000 bytes (measured 118,852,045) and the chart pack 45,000,000 bytes (measured 43,125,564).
-- **The budgets of 0004 stand** until measured on the larger harbor: peak process memory under 2,000,000,000 bytes, no streaming frame over 20 ms, first full view within 3 s. The frame tail already fails on `main` (issue #3); this work must add no new failing frames against the same benchmark.
+- **The memory budget rises to 4,000,000,000 bytes** (owner's decision, 2026-12-07: the target is a gaming-level PC). Measured on the larger harbor, the installed Mac player peaks at 2,119,732,632 bytes on the St. George journey and 2,291,601,248 on the Rockaway journey; v0.4.9 peaked at 1,615,613,552 on St. George. The peak is reached while loading. Loading the chart, radar and depth data with less garbage is left for a later change.
+- **The other budgets of 0004 stand:** no streaming frame over 20 ms, first full view within 3 s (measured 1.15 s at Astoria and 1.39 s on the Rockaway start). The frame tail already fails on `main` (issue #3); this work must add no new failing frames against the same benchmark.
 
 ### Ownership
 
