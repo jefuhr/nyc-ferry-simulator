@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace FerrySim.Core.World.Chart
 {
-	/// <summary>The eight fixed resident layers. Depths retain MLLW; roofs explicitly use NAVD88.</summary>
+	/// <summary>The eight fixed on-disk layers. Depths retain MLLW; roofs explicitly use NAVD88.</summary>
 	public enum ChartLayer { Land, DepthAreas, Contours, Soundings, Hazards, Channels, RadarObstructions, References }
 
 	/// <summary>Immutable chart evidence, never collision geometry. References carry bounds and runtime identity only.</summary>
@@ -37,7 +37,7 @@ namespace FerrySim.Core.World.Chart
 		public double MaximumEast { get; }
 	}
 
-	/// <summary>Verified resident chart pack. Load with Serialization.HarborChartPackJson.Load(folder, runtime).</summary>
+	/// <summary>Verified chart pack, with an optional compact display projection. Load the complete pack with Serialization.HarborChartPackJson.Load(folder, runtime).</summary>
 	public sealed class HarborChartPack
 	{
 		private readonly ChartFeatureLayer[] _layers;
@@ -45,7 +45,7 @@ namespace FerrySim.Core.World.Chart
 		public HarborChartPack(string digest, string runtimeDigest, IReadOnlyList<ChartFeatureLayer> layers, HarborValue manifest)
 		{
 			if (layers.Count != 8) throw new ArgumentException("Exactly eight chart layers are required.");
-			_layers = new ChartFeatureLayer[8]; for (var i = 0; i < 8; i++) _layers[i] = layers[i];
+			_layers = new ChartFeatureLayer[8]; for (var i = 0; i < 8; i++) _layers[i] = layers[i] ?? throw new ArgumentException("Every chart layer is required.", nameof(layers));
 			Digest = digest; RuntimeDigest = runtimeDigest; Manifest = manifest;
 		}
 		/// <summary>Verified raw-byte chart digest.</summary>
@@ -54,8 +54,24 @@ namespace FerrySim.Core.World.Chart
 		public string RuntimeDigest { get; }
 		/// <summary>Immutable source, datum, licence and frame evidence.</summary>
 		public HarborValue Manifest { get; }
-		/// <summary>Gets one resident layer and its fixed grid.</summary>
-		public ChartFeatureLayer this[ChartLayer layer] => _layers[(int)layer];
+		/// <summary>Gets one resident layer and its fixed grid. Throws for a layer discarded from a compact projection.</summary>
+		public ChartFeatureLayer this[ChartLayer layer] => _layers[(int)layer] ??
+			throw new InvalidOperationException($"Chart layer {layer} was discarded after building the packed radar scene; reload the full verified pack to access it.");
+
+		private HarborChartPack(HarborChartPack source)
+		{
+			_layers = (ChartFeatureLayer[])source._layers.Clone();
+			_layers[(int)ChartLayer.RadarObstructions] = null;
+			Digest = source.Digest; RuntimeDigest = source.RuntimeDigest; Manifest = source.Manifest;
+		}
+
+		/// <summary>
+		/// Returns a compact display pack sharing the seven other immutable layers and the verified manifest.
+		/// Call only after building the packed radar scene from the full pack. The returned pack retains no
+		/// reference to the source pack or its radar-obstruction layer; that layer cannot be queried.
+		/// </summary>
+		public HarborChartPack WithoutRadarObstructions() =>
+			_layers[(int)ChartLayer.RadarObstructions] == null ? this : new HarborChartPack(this);
 	}
 
 	/// <summary>Caller-owned reusable query storage. Use a separate buffer per concurrent caller.</summary>

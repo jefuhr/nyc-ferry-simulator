@@ -2,6 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Collections;
+using System.Linq;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using FerrySim.Chartplotter;
+using FerrySim.Core.Radar;
+using Newtonsoft.Json.Linq;
 using System.Threading;
 using FerrySim.Core.Serialization;
 using FerrySim.Core.World;
@@ -157,6 +165,208 @@ namespace FerrySim.Harbor.Tests.Integration
 				first.TessellationMilliseconds.ToString("F0") + " ms, total " + first.TotalMilliseconds.ToString("F0") + " ms; managed " + first.ManagedBytesBefore + " -> " + first.ManagedBytesAfter + " bytes");
 		}
 	
+		[Test]
+		public void FixtureLoadReleasesRadarLayerAndKeepsPackedOutputIdentical()
+		{
+			var runtime = HarborRuntimePackJson.Load(Path.Combine(SimPaths.RepoRoot, "core/dotnet/FerrySim.Core.Tests/World/Fixtures"));
+			// The old runtime fixture predates the coordinate_frame manifest property.
+			var fields = new Dictionary<string, HarborValue>(runtime.Manifest.Fields)
+			{
+				["coordinate_frame"] = HarborValue.FromText("NED horizontal metres; north,east; heights NAVD88 unless explicitly stated")
+			};
+			runtime = new HarborRuntimePack(runtime.Region, runtime.Digest, runtime.EnvironmentDepthDigest, runtime.Aids,
+				runtime.Bridges, runtime.Stops, runtime.Barges, runtime.Geoid, runtime.Coverage, runtime.Footprints,
+				HarborValue.FromFields(fields), runtime.ContactsJson);
+			var folder = Path.Combine(Path.GetTempPath(), "ferrysim-compact-chart-" + Guid.NewGuid().ToString("N"));
+			Directory.CreateDirectory(folder);
+			try
+			{
+				WriteChartFixture(folder, runtime);
+				CheckCompactedOutput(folder, runtime);
+
+				// The optimised load must still verify radar bytes; no skipping the discarded layer.
+				File.AppendAllText(Path.Combine(folder, "radar_obstructions.json"), " ");
+				Assert.Throws<HarborChartPackException>(() => HarborChartLoad.Work(folder, runtime));
+			}
+			finally { Directory.Delete(folder, true); }
+		}
+
+		[Test, Explicit("Requires real chart/runtime data; run by exact test filter."), Category("HarborRealData")]
+		public void RealLoadReleasesRadarLayerAndKeepsPackedOutputIdentical()
+		{
+			var harbor = Environment.GetEnvironmentVariable("FERRYSIM_M2_HARBOR") ??
+				Path.Combine(SimPaths.RepoRoot, "data", "processed", "harbor");
+			var runtime = HarborRuntimePackJson.Load(Path.Combine(harbor, "runtime"));
+			CheckCompactedOutput(Path.Combine(harbor, "chart"), runtime);
+		}
+
+		private sealed class OutputSnapshot
+		{
+			public string Digest, RuntimeDigest, Radar, Tessellation;
+			public int Features, Edges, CellReferences;
+			public readonly int[] LayerCounts = new int[8];
+		}
+
+		// Do not keep a second resident full pack alive while exercising the real load.
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		private static OutputSnapshot FullOutput(string folder, HarborRuntimePack runtime)
+		{
+			var full = HarborChartPackJson.Load(folder, runtime);
+			Assert.That(full[ChartLayer.RadarObstructions].Features.Count, Is.GreaterThan(0), "full reader remains unchanged");
+			var radar = RadarScene.FromPacks(full, runtime);
+			var chart = ChartTessellation.Build(full, runtime);
+			var snapshot = new OutputSnapshot
+			{
+				Digest = full.Digest, RuntimeDigest = full.RuntimeDigest, Radar = RadarDigest(radar),
+				Tessellation = TessellationDigest(chart), Features = radar.FeatureCount, Edges = radar.EdgeCount,
+				CellReferences = radar.CellReferenceCount
+			};
+			foreach (ChartLayer layer in Enum.GetValues(typeof(ChartLayer)))
+				snapshot.LayerCounts[(int)layer] = full[layer].Features.Count;
+			return snapshot;
+		}
+
+		private static void CheckCompactedOutput(string folder, HarborRuntimePack runtime)
+		{
+			var expected = FullOutput(folder, runtime);
+			var result = HarborChartLoad.Work(folder, runtime);
+			Assert.That(result.Pack.Digest, Is.EqualTo(expected.Digest));
+			Assert.That(result.Pack.RuntimeDigest, Is.EqualTo(expected.RuntimeDigest));
+			Assert.That(result.RadarScene.FeatureCount, Is.EqualTo(expected.Features));
+			Assert.That(result.RadarScene.EdgeCount, Is.EqualTo(expected.Edges));
+			Assert.That(result.RadarScene.CellReferenceCount, Is.EqualTo(expected.CellReferences));
+			Assert.That(RadarDigest(result.RadarScene), Is.EqualTo(expected.Radar));
+			Assert.That(TessellationDigest(result.Tessellation), Is.EqualTo(expected.Tessellation));
+			Assert.That(result.Tessellation.Chart, Is.SameAs(result.Pack), "no full chart retained by the tessellation");
+			foreach (ChartLayer layer in Enum.GetValues(typeof(ChartLayer)))
+				if (layer != ChartLayer.RadarObstructions)
+					Assert.That(result.Pack[layer].Features.Count, Is.EqualTo(expected.LayerCounts[(int)layer]), layer.ToString());
+			var exception = Assert.Throws<InvalidOperationException>(() => result.Pack[ChartLayer.RadarObstructions].CreateQueryBuffer(1));
+			Assert.That(exception.Message, Does.Contain("RadarObstructions"));
+			Assert.Throws<InvalidOperationException>(() => RadarScene.FromPacks(result.Pack, runtime));
+			TestContext.WriteLine($"radar edges={result.RadarScene.EdgeCount}, cells={result.RadarScene.SpatialCellCount}, refs={result.RadarScene.CellReferenceCount}, digest={expected.Radar}; chart vertices={result.Tessellation.VertexCount}, triangles={result.Tessellation.TriangleCount}, digest={expected.Tessellation}");
+		}
+
+		// Hash the actual packed arrays (including private feature metadata and cell ranges), not just counts.
+		private static string RadarDigest(RadarScene radar) => Digest(writer =>
+		{
+			foreach (var name in new[] { "Features", "Segments", "EdgeFeatures", "CellEdges", "Aids", "Cells" })
+			{
+				var field = typeof(RadarScene).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+				WritePacked(writer, field.GetValue(radar));
+			}
+		});
+
+		// Every drawable set's public fields, including feature-to-item indices, labels and contour depths.
+		private static string TessellationDigest(ChartTessellation tessellation) => Digest(writer =>
+		{
+			foreach (var set in new object[] { tessellation.Land, tessellation.DepthAreas, tessellation.Fairways,
+				tessellation.Coastlines, tessellation.Contours, tessellation.ChannelLines, tessellation.FairwayOutlines,
+				tessellation.HazardOutlines, tessellation.Bridges, tessellation.Barges, tessellation.Soundings,
+				tessellation.Hazards, tessellation.Aids, tessellation.Stops })
+				foreach (var field in set.GetType().GetFields().OrderBy(f => f.Name, StringComparer.Ordinal))
+					WritePacked(writer, field.GetValue(set));
+			WritePacked(writer, tessellation.ChartedContours);
+		});
+
+		private static string Digest(Action<BinaryWriter> write)
+		{
+			using (var hash = SHA256.Create())
+			{
+				using (var stream = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write))
+				using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
+				{
+					write(writer);
+					writer.Flush();
+					stream.FlushFinalBlock();
+				}
+				return BitConverter.ToString(hash.Hash).Replace("-", "");
+			}
+		}
+
+		private static void WritePacked(BinaryWriter writer, object value)
+		{
+			writer.Write(value != null);
+			if (value == null) return;
+			switch (value)
+			{
+				case double d: writer.Write(BitConverter.DoubleToInt64Bits(d)); return;
+				case int i: writer.Write(i); return;
+				case long l: writer.Write(l); return;
+				case bool b: writer.Write(b); return;
+				case string s: writer.Write(s); return;
+				case Enum e: writer.Write(Convert.ToInt32(e)); return;
+				case IDictionary dictionary:
+					writer.Write(dictionary.Count);
+					foreach (long key in dictionary.Keys.Cast<long>().OrderBy(k => k))
+					{
+						writer.Write(key);
+						WritePacked(writer, dictionary[key]);
+					}
+					return;
+				case ICollection collection:
+					writer.Write(collection.Count);
+					foreach (var item in collection) WritePacked(writer, item);
+					return;
+				case RadarSegment segment:
+					writer.Write(segment.N0); writer.Write(segment.E0); writer.Write(segment.N1); writer.Write(segment.E1); return;
+			}
+			// FeatureInfo, CellRange and RadarTarget are value types with scalar properties.
+			if (!value.GetType().IsValueType) throw new InvalidOperationException("Unexpected packed type " + value.GetType());
+			foreach (var property in value.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+				.OrderBy(p => p.Name, StringComparer.Ordinal))
+				WritePacked(writer, property.GetValue(value));
+		}
+
+		private static void WriteChartFixture(string folder, HarborRuntimePack runtime)
+		{
+			var names = new[] { "land", "depth_areas", "contours", "soundings", "hazards", "channels", "radar_obstructions", "references" };
+			var files = new JObject(); var counts = new JObject();
+			foreach (var name in names)
+			{
+				var rows = new JArray(); var attributes = new JArray(); var cells = new JObject();
+				if (name == "land" || name == "radar_obstructions")
+				{
+					// Nonempty polygon occupies a single cell; the radar also has a height-bearing building.
+					rows.Add(JArray.Parse(name == "land"
+						? "[\"land-a\",\"a\",\"LNDARE\",0,[\"Polygon\",[[[10,10],[10,100],[100,100],[100,10],[10,10]]]],[]]"
+						: "[\"radar-a\",\"a\",\"building\",0,[\"Polygon\",[[[10,10],[10,100],[100,100],[100,10],[10,10]]]],[]]"));
+					attributes.Add(name == "land" ? new JObject() : new JObject { ["roof_navd88_m"] = 12.5 });
+					cells["0,0"] = new JArray(0);
+				}
+				var fields = name == "references" ? new[] { "id", "runtime_layer", "runtime_id", "bounds_ne_m" }
+					: new[] { "id", "source_id", "feature_class", "attribute_index", "geometry_ne_m", "cells" };
+				var layer = new JObject
+				{
+					["format"] = "ferrysim-chart-layer/1", ["fields"] = new JArray(fields), ["features"] = rows,
+					["attributes"] = attributes, ["grid"] = new JObject { ["cell_m"] = 250, ["cells"] = cells }
+				};
+				var file = name + ".json";
+				var bytes = Encoding.UTF8.GetBytes(layer.ToString());
+				File.WriteAllBytes(Path.Combine(folder, file), bytes);
+				using (var hash = SHA256.Create()) files[file] = BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+				counts[name] = rows.Count;
+			}
+			var manifest = new JObject
+			{
+				["format"] = "ferrysim-harbor-chart/1", ["schema_version"] = 1, ["grid_cell_m"] = 250,
+				["depth_datum"] = "MLLW", ["runtime_digest"] = runtime.Digest,
+				["origin_latlon"] = new JArray(runtime.Manifest["origin_latlon"].Items.Select(v => v.Number.Value)),
+				["coordinate_frame"] = runtime.Manifest["coordinate_frame"].Text, ["files"] = files, ["counts"] = counts
+			};
+			File.WriteAllBytes(Path.Combine(folder, "manifest.json"), Encoding.UTF8.GetBytes(manifest.ToString()));
+			using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+			{
+				foreach (var file in new[] { "manifest.json" }.Concat(names.Select(n => n + ".json")))
+				{
+					hash.AppendData(Encoding.UTF8.GetBytes(file + "\0"));
+					hash.AppendData(File.ReadAllBytes(Path.Combine(folder, file)));
+					hash.AppendData(new byte[] { 0 });
+				}
+				File.WriteAllText(Path.Combine(folder, "DIGEST"), BitConverter.ToString(hash.GetHashAndReset()).Replace("-", "").ToLowerInvariant() + "\n");
+			}
+		}
+
 		/// <summary>Review item 3: a second composition loads its own runtime pack; the first one, used by the shared load, must then be collectable.</summary>
 		[Test, Category("HarborRealData")]
 		public void ASecondCompositionDoesNotKeepTheFirstRuntimePackAlive()

@@ -182,6 +182,9 @@ namespace FerrySim.Harbor
 			watch.Restart();
 			result.RadarScene = RadarScene.FromPacks(result.Pack, runtime);
 			result.IndexMilliseconds = watch.Elapsed.TotalMilliseconds;
+			// Only the packed radar scene consumes this layer. Publish and tessellate the compact
+			// projection so the display cache has no path back to the generic obstruction graph.
+			result.Pack = result.Pack.WithoutRadarObstructions();
 			watch.Restart();
 			result.Tessellation = ChartTessellation.Build(result.Pack, runtime);
 			result.TessellationMilliseconds = watch.Elapsed.TotalMilliseconds;
