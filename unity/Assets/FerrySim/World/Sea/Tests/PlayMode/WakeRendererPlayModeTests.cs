@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text;
 using FerrySim.Core.Sea;
 using FerrySim.Core.Traffic;
+using FerrySim.HarborWater;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Profiling;
@@ -42,6 +43,7 @@ namespace FerrySim.World.Sea.Tests
 		[TearDown]
 		public void TearDown()
 		{
+			WaterDiagnostics.Off = WaterDiagnostics.Pieces.None;
 			if (_host != null) UnityEngine.Object.DestroyImmediate(_host);
 			SeaWakeHook.Clear();
 		}
@@ -73,6 +75,22 @@ namespace FerrySim.World.Sea.Tests
 			}
 
 			return heights;
+		}
+
+		[UnityTest]
+		public IEnumerator WakeSwitch_DrawsNoWakes_OnlyWhenTheBenchmarkAsks()
+		{
+			const double time = 600.0;
+			_wakes.Configure(Harbor(time), 26, 8, 1.5);
+			WaterDiagnostics.Off = WaterDiagnostics.Pieces.Wake;
+			_wakes.Render(time, true, 0, 0, 8, 13.2, -7.9);
+			Assert.That(_wakes.Drawing, Is.False, "wake off: no sources, no target");
+			Assert.That(SeaWakeHook.Active, Is.False, "and nothing handed to the water");
+			WaterDiagnostics.Off = WaterDiagnostics.Pieces.None;
+			_wakes.Render(time + 0.1, true, 0, 0, 8, 13.2, -7.9);
+			Assert.That(_wakes.Drawing, Is.True);
+			Assert.That(SeaWakeHook.Active, Is.True);
+			yield return null;
 		}
 
 		[UnityTest]
