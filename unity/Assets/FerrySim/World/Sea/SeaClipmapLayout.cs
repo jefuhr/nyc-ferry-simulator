@@ -27,13 +27,6 @@ namespace FerrySim.World.Sea
 		/// <summary>Chebyshev distance where wave amplitude reaches zero; beyond it the mesh is still water only.</summary>
 		public const double FadeEnd = 560.0;
 
-		/// <summary>
-		/// Distance from the camera (the mesh centre) out to which the drawn surface keeps within 2 cm of the core's
-		/// <c>ISeaSurface.Elevation</c>, at vertices and between them, with the level-of-detail filter on. Beyond it the
-		/// mesh cannot resolve the shortest waves and the filter is anti-aliasing.
-		/// </summary>
-		public const double ParityRadius = 150.0;
-
 		/// <summary>Vertex spacing of each ring, metres, finest first.</summary>
 		public static readonly float[] RingSpacing = { 1f, 2f, 4f, 8f };
 

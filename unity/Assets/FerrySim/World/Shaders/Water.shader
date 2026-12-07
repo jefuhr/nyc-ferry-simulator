@@ -14,7 +14,10 @@
 // engine time; y = 1 is a far-field harbor patch, which skips its fragments inside the sea clipmap's square; z = 1 is
 // the sea clipmap (SeaClipmap), which is lifted to the still water and displaced by the sea components, shaded with
 // their analytic normals and foam, and drawn only in the 100 m cells the patches draw. The sea globals and maths are in
-// Sea/FerrySimSea.hlsl. With no sea (component count 0) nothing here changes the look of the water.
+// Sea/FerrySimSea.hlsl. With no sea (component count 0) nothing here changes the look of the water. w = 1 (with z = 1)
+// is the own-ship patch (SeaShipPatch): a half-metre grid in the clipmap's object space around the own ship, with every
+// wave at full height near the hull, turning into the clipmap's own surface toward its seam; inside the seam it draws
+// and the clipmap does not.
 //
 // Wind (_FerrySimSeaWind, zero in calm air, so calm water looks as it always has): every water renderer adds the
 // roughness below the sea model's 3 m floor, Cox and Munk's slopes the drawn waves leave. Near the camera it is drawn
@@ -50,7 +53,7 @@ Shader "FerrySim/Water"
 		[HideInInspector] _WaterOriginHi ("World Origin East/North (64 m multiple)", Vector) = (0, 0, 0, 0)
 		[HideInInspector] _WaterOriginLo ("World Origin East/North (remainder)", Vector) = (0, 0, 0, 0)
 		[HideInInspector] _WaterAxes ("Object x/z to World East/North", Vector) = (1, 0, 0, 1)
-		[HideInInspector] _WaterFlags ("Sim Time, Clip Under Sea, Clipmap", Vector) = (0, 0, 0, 0)
+		[HideInInspector] _WaterFlags ("Sim Time, Clip Under Sea, Clipmap, Own-Ship Patch", Vector) = (0, 0, 0, 0)
 	}
 
 	SubShader
@@ -142,17 +145,105 @@ Shader "FerrySim/Water"
 				return float2(dot(_WaterAxes.xy, local), dot(_WaterAxes.zw, local));
 			}
 
+			// World east/north from the sea anchor of an object-space point, as the vertex shader computes it.
+			float2 WaterRel(float2 local)
+			{
+				return (_WaterOriginHi.xy - _FerrySimSeaAnchorHi.xy) + ((_WaterOriginLo.xy - _FerrySimSeaAnchorLo.xy) + WaterAxesOffset(local));
+			}
+
+			// What the clipmap's vertex shader gives its vertex at an object-space lattice point: object-space height, the
+			// sea varying (gradient, crest, energy) and the wind varying.
+			void ClipmapVertex(float2 local, out float y, out float4 sea, out float4 seaWind)
+			{
+				float chebyshev = max(abs(local.x), abs(local.y));
+				float2 rel = WaterRel(local);
+				float height;
+				float2 gradient;
+				float crest;
+				float energy;
+				SeaEvaluateWind(rel, chebyshev, SeaFilterSpacing(chebyshev), height, gradient, crest, energy, seaWind);
+				y = -SeaCurvatureDrop(local);
+				y += SeaStillHeight(rel) + height + SeaWake(rel).x * SeaFade(chebyshev);
+				sea = float4(gradient, crest, energy);
+			}
+
+			// The clipmap as drawn at an object-space point: its vertices' values, linear in the triangle under the point.
+			void ClipmapSurface(float2 p, out float y, out float4 sea, out float4 seaWind)
+			{
+				float2 a;
+				float2 b;
+				float2 c;
+				float3 w;
+				SeaClipmapTriangle(p, a, b, c, w);
+				float ya;
+				float yb;
+				float yc;
+				float4 seaA;
+				float4 seaB;
+				float4 seaC;
+				float4 windA;
+				float4 windB;
+				float4 windC;
+				ClipmapVertex(a, ya, seaA, windA);
+				ClipmapVertex(b, yb, seaB, windB);
+				ClipmapVertex(c, yc, seaC, windC);
+				y = w.x * ya + w.y * yb + w.z * yc;
+				sea = w.x * seaA + w.y * seaB + w.z * seaC;
+				seaWind = w.x * windA + w.y * windB + w.z * windC;
+			}
+
 			Varyings Vert(Attributes input)
 			{
 				Varyings output;
 				float3 positionOS = input.positionOS.xyz;
+				bool shipPatch = _WaterFlags.w > 0.5;
+				if (shipPatch)
+				{
+					// The own-ship patch's grid, moved to its centre on the clipmap's half-metre lattice.
+					positionOS.xz += _FerrySimSeaPatch.xy;
+				}
+
 				float2 offset = WaterAxesOffset(positionOS.xz);
 				float2 world = _WaterOriginHi.xy + (_WaterOriginLo.xy + offset);
 				float2 rel = (_WaterOriginHi.xy - _FerrySimSeaAnchorHi.xy) + ((_WaterOriginLo.xy - _FerrySimSeaAnchorLo.xy) + offset);
 				float4 sea = float4(0.0, 0.0, 0.0, 0.0);
 				float4 seaWind = float4(0.0, 0.0, 0.0, 0.0);
 				float fade = 0.0;
-				if (_WaterFlags.z > 0.5)
+				if (shipPatch)
+				{
+					// Every wave at full height (half a metre filters none of them); from the exact radius out, each wave's
+					// weight turns to the clipmap's filter (the same sum); then a blend into what the clipmap draws at this
+					// point, so at the seam the two are the same surface. Vertices past the seam by more than a triangle
+					// belong to no drawn fragment and are skipped.
+					float chebyshev = max(abs(positionOS.x), abs(positionOS.z));
+					float distance = SeaPatchDistance(rel);
+					fade = SeaFade(chebyshev);
+					positionOS.y = -SeaCurvatureDrop(positionOS.xz);
+					if (distance <= _FerrySimSeaPatchShape.w + 1.5 * FERRYSIM_SEA_PATCH_SPACING)
+					{
+						float height;
+						float2 gradient;
+						float crest;
+						float energy;
+						SeaEvaluateWindToward(rel, chebyshev, FERRYSIM_SEA_PATCH_SPACING, SeaFilterSpacing(chebyshev), SeaPatchFilter(distance),
+							height, gradient, crest, energy, seaWind);
+						positionOS.y += SeaStillHeight(rel) + height + SeaWake(rel).x * fade;
+						sea = float4(gradient, crest, energy);
+						float blend = SeaPatchBlend(distance);
+						[branch]
+						if (blend > 0.0)
+						{
+							float clipY;
+							float4 clipSea;
+							float4 clipWind;
+							ClipmapSurface(positionOS.xz, clipY, clipSea, clipWind);
+							positionOS.y = lerp(positionOS.y, clipY, blend);
+							sea = lerp(sea, clipSea, blend);
+							seaWind = lerp(seaWind, clipWind, blend);
+						}
+					}
+				}
+				else if (_WaterFlags.z > 0.5)
 				{
 					// The mesh carries the waves it can draw, with their slope and crests; the fragment adds the shorter ones.
 					float chebyshev = max(abs(positionOS.x), abs(positionOS.z));
@@ -203,6 +294,12 @@ Shader "FerrySim/Water"
 					discard;
 				}
 
+				// Inside its seam the own-ship patch draws and the clipmap does not; outside, the other way round.
+				if (_WaterFlags.z > 0.5 && SeaPatchDraws(rel) != (_WaterFlags.w > 0.5))
+				{
+					discard;
+				}
+
 				float3 toCamera = GetCameraPositionWS() - input.positionWS;
 				float viewDistance = length(toCamera);
 				half3 viewDir = (half3)(toCamera / max(viewDistance, 1e-4));
@@ -229,7 +326,13 @@ Shader "FerrySim/Water"
 					float shortCrest;
 					float shortEnergy;
 					float3 shortWind;
-					SeaEvaluateShortWind(rel, chebyshev, SeaFilterSpacing(chebyshev), pixelFootprint, shortGradient, shortCrest, shortEnergy, shortWind);
+					float meshFootprint = SeaFilterSpacing(chebyshev);
+					if (_WaterFlags.w > 0.5)
+					{
+						meshFootprint = lerp(FERRYSIM_SEA_PATCH_SPACING, meshFootprint, SeaPatchFilter(SeaPatchDistance(rel)));
+					}
+
+					SeaEvaluateShortWind(rel, chebyshev, meshFootprint, pixelFootprint, shortGradient, shortCrest, shortEnergy, shortWind);
 					waveGradient += shortGradient;
 					crest += shortCrest;
 					energy += shortEnergy;
