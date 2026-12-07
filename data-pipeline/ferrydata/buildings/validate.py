@@ -23,6 +23,8 @@ def validate(harbor_dir=None,cache=None,out_dir=None,repeat_dir=None):
 		require(index.get('schema')==pipeline.SCHEMA,'wrong skyline schema')
 		require(index['selection']==selection.policy_record(index['selection']['id']),'selection policy metadata drift')
 		require(manifest.sha256_file(cache/'inventory.json')==index['raw_inventory_sha256'],'raw coverage inventory changed')
+		require(index.get('mixed_edition_resolution')==pipeline.resolution_record(read_json(cache/'inventory.json'),pipeline.mixed_edition_entries()),
+			'mixed-edition resolution manifest or source pair changed')
 		require(index['files']==file_records(out),'file inventory, size or SHA-256 mismatch')
 		for source in index['harbor_sources']:
 			require(manifest.sha256_file(harbor/source['file'])==source['sha256'],f"harbor source changed: {source['file']}")
