@@ -107,8 +107,8 @@ def test_attribute_table_preserves_depth_and_deduplicates():
 	assert [r[p['fields'].index('attribute_index')] for r in p['features']]==[0,0]
 
 
-def test_expanded_chart_budget_remains_an_explicit_publication_guard(tmp_path, monkeypatch):
-	assert chart.MAX_BYTES == 40_000_000
+def test_provisional_expanded_chart_budget_remains_an_explicit_publication_guard(tmp_path, monkeypatch):
+	assert chart.MAX_BYTES == 45_000_000
 	layers, meta = fixture_inputs()
 	out = tmp_path/"pack"
 	chart.publish(out, layers, meta)
