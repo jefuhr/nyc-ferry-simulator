@@ -292,6 +292,28 @@ namespace FerrySim.Sim.Tests
 			Assert.That(seaCoverage.TimeHolds, Is.Zero);
 		}
 
+		[TestCase("sea_model", "unsupported/99")]
+		[TestCase("sea_sha256", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+		public void RecordedSeaRefusesConflictingHeaderInEitherOrder(string key, string wrong)
+		{
+			WriteSea();
+			_runner.RecordRuns = true;
+			_runner.RecordingDirectory = Path.Combine(_root, "recordings");
+			_runner.InitializeHarbor(_settings, _runtime, (json, file) => EmptyWorldGeometry.Instance, Controls);
+			for (var frame = 0; frame < 10; frame++) _runner.AdvanceFrame(.02);
+			_runner.EndRun();
+			var valid = RecordedRun.Load(_runner.LastRecordingPath);
+			var text = File.ReadAllText(valid.TelemetryPath);
+			var header = "# " + key + ": " + valid.Header[key];
+			var conflict = "# " + key + ": " + wrong;
+			foreach (var replacement in new[] { conflict + "\n" + header, header + "\n" + conflict })
+			{
+				var path = Path.Combine(_runner.RecordingDirectory, Guid.NewGuid().ToString("N") + ".csv");
+				File.WriteAllText(path, text.Replace(header, replacement));
+				Assert.That(() => RecordedRun.Load(path), Throws.TypeOf<FormatException>().With.Message.Contains(key));
+			}
+		}
+
 		[Test]
 		public void HarborSea_RecordedAndReplayedAndOldRecordingStaysCalm()
 		{

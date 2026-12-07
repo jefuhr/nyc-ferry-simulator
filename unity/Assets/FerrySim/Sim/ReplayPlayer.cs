@@ -96,10 +96,14 @@ namespace FerrySim.Sim
 			string digest = null;
 			foreach (var line in File.ReadAllLines(inputsPath))
 			{
-				var marker = "# " + RunRecorder.DigestKey + ":";
-				if (line.StartsWith(marker, StringComparison.Ordinal))
+				if (!line.StartsWith("#", StringComparison.Ordinal)) continue;
+				var comment = line.Substring(1).Trim();
+				var colon = comment.IndexOf(':');
+				if (colon > 0 && comment.Substring(0, colon).Trim() == RunRecorder.DigestKey)
 				{
-					digest = line.Substring(marker.Length).Trim();
+					if (digest != null)
+						throw new FormatException($"{inputsPath}: repeated header key '{RunRecorder.DigestKey}'.");
+					digest = comment.Substring(colon + 1).Trim();
 				}
 			}
 			var initial = VesselState.Planar(
