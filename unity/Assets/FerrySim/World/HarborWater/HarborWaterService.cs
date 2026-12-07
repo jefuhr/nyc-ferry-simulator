@@ -108,10 +108,6 @@ namespace FerrySim.HarborWater
 	public sealed class HarborWaterService : IWaterSurface
 	{
 		private readonly double _timeOffset;
-		private readonly WaterLevelBlend _blend;
-		private readonly int[] _northGauges;
-		private readonly int _outerGauge, _innerGauge;
-		private readonly double _inletNorth, _inletEast, _inletLengthSquared;
 
 		/// <summary>Binds the canonical datum and one active day's observer environment.</summary>
 		public HarborWaterService(HarborDatum datum, RunEnvironment environment)
@@ -124,25 +120,6 @@ namespace FerrySim.HarborWater
 			}
 
 			_timeOffset = (environment.ScenarioStartUtc - environment.Pack.EpochUtc).TotalSeconds;
-			_blend = environment.Pack.WaterLevelBlend;
-			if (_blend != null)
-			{
-				var gauges = environment.Pack.WaterLevelStations;
-				_northGauges = new int[_blend.NorthGauges.Count];
-				for (var i = 0; i < gauges.Count; i++)
-				{
-					if (gauges[i].Id == _blend.OuterGauge) _outerGauge = i;
-					if (gauges[i].Id == _blend.InnerGauge) _innerGauge = i;
-					for (var n = 0; n < _northGauges.Length; n++)
-					{
-						if (gauges[i].Id == _blend.NorthGauges[n]) _northGauges[n] = i;
-					}
-				}
-
-				_inletNorth = gauges[_innerGauge].North - _blend.InletNorth;
-				_inletEast = gauges[_innerGauge].East - _blend.InletEast;
-				_inletLengthSquared = _inletNorth * _inletNorth + _inletEast * _inletEast;
-			}
 		}
 
 		/// <summary>Canonical datum shared by all floating visuals.</summary>
@@ -174,110 +151,12 @@ namespace FerrySim.HarborWater
 		}
 
 		/// <summary>
-		/// Writes the normalized gauge weights of a point into caller-owned storage, the same weights <see cref="BakeNode"/>
-		/// bakes: the weighted sum of <see cref="SampleGaugeLevels"/> is the core's water level there
-		/// (<c>DataEnvironment.SampleWaterLevel</c>). Without a tide domain in the pack that is inverse-distance over every
-		/// gauge. With one (<see cref="WaterLevelBlend"/>), north of the transition it is inverse-distance over the domain's
-		/// northern gauges only; south of it the outer and inner gauges, mixed by a smoothstep along the inlet-to-inner axis;
-		/// in the transition a smoothstep between the two. The core keeps this rule private, so it is mirrored here and held
-		/// to the core by a parity test. Needs no datum coverage and allocates nothing.
+		/// Writes the core tide-gauge weights for this point, in pack order. Their weighted sum
+		/// with <see cref="SampleGaugeLevels"/> matches the core water level to rounding.
+		/// Needs no datum coverage and allocates nothing.
 		/// </summary>
-		public void GaugeWeights(double north, double east, double[] weights, int offset)
-		{
-			if (weights == null || offset < 0 || offset > weights.Length - GaugeCount)
-			{
-				throw new ArgumentException("Gauge weight storage is too small.", nameof(weights));
-			}
-
-			if (_blend != null)
-			{
-				DomainWeights(north, east, weights, offset);
-				return;
-			}
-
-			var gauges = Environment.Pack.WaterLevelStations;
-			var total = 0.0;
-			var atStation = -1;
-			for (var i = 0; i < gauges.Count; i++)
-			{
-				var dn = north - gauges[i].North;
-				var de = east - gauges[i].East;
-				var squared = dn * dn + de * de;
-				if (squared <= 1e-12)
-				{
-					atStation = i;
-					break;
-				}
-
-				weights[offset + i] = 1.0 / squared;
-				total += weights[offset + i];
-			}
-
-			for (var i = 0; i < gauges.Count; i++)
-			{
-				weights[offset + i] = atStation >= 0 ? (i == atStation ? 1.0 : 0.0) : weights[offset + i] / total;
-			}
-		}
-
-		private void DomainWeights(double north, double east, double[] weights, int offset)
-		{
-			for (var i = 0; i < GaugeCount; i++)
-			{
-				weights[offset + i] = 0.0;
-			}
-
-			// The core's branches: the northern blend at or past the north edge, the southern one at or past the south edge.
-			var projected = north * _blend.AxisNorth + east * _blend.AxisEast;
-			var northern = projected >= _blend.North ? 1.0 : projected <= _blend.South ? 0.0 : SmoothStep((projected - _blend.South) / (_blend.North - _blend.South));
-			if (northern > 0.0)
-			{
-				var gauges = Environment.Pack.WaterLevelStations;
-				var total = 0.0;
-				var atStation = -1;
-				for (var n = 0; n < _northGauges.Length; n++)
-				{
-					var gauge = gauges[_northGauges[n]];
-					var dn = north - gauge.North;
-					var de = east - gauge.East;
-					var squared = dn * dn + de * de;
-					if (squared <= 1e-12)
-					{
-						atStation = n;
-						break;
-					}
-
-					total += 1.0 / squared;
-				}
-
-				for (var n = 0; n < _northGauges.Length; n++)
-				{
-					double share;
-					if (atStation >= 0)
-					{
-						share = n == atStation ? 1.0 : 0.0;
-					}
-					else
-					{
-						var gauge = gauges[_northGauges[n]];
-						var dn = north - gauge.North;
-						var de = east - gauge.East;
-						share = 1.0 / (dn * dn + de * de) / total;
-					}
-
-					weights[offset + _northGauges[n]] = northern * share;
-				}
-			}
-
-			if (northern < 1.0)
-			{
-				var progress = ((north - _blend.InletNorth) * _inletNorth + (east - _blend.InletEast) * _inletEast) / _inletLengthSquared;
-				var inner = SmoothStep(progress);
-				weights[offset + _outerGauge] = (1.0 - northern) * (1.0 - inner);
-				weights[offset + _innerGauge] = (1.0 - northern) * inner;
-			}
-		}
-
-		private static double SmoothStep(double x) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+		public void GaugeWeights(double north, double east, double[] weights, int offset) =>
+			((DataEnvironment)Environment.Observer).WaterLevelWeights(north, east, weights, offset);
 
 		/// <summary>Whether two tide domains give the same weights: both absent, or every field equal.</summary>
 		internal static bool SameDomain(WaterLevelBlend a, WaterLevelBlend b)

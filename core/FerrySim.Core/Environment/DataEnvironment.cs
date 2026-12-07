@@ -8,7 +8,7 @@ namespace FerrySim.Core.Env
 	/// scenario start) reads the pack at t + (scenario start − pack epoch).
 	/// <list type="bullet">
 	/// <item>Depth: the water level minus the bed elevation, bilinear on the depth grids. The water level is each gauge's
-	/// series at that time, blended between gauges by inverse distance squared. Outside every grid, or where the bed is
+	/// series at that time, blended by inverse distance squared or the pack's optional southern tide domain. Outside every grid, or where the bed is
 	/// unknown, it is the depth set's outside depth, and the miss is counted.</item>
 	/// <item>Current: from the <see cref="ICurrentField"/>, by default the provisional <see cref="StationBlendCurrentField"/>.</item>
 	/// <item>Wind: uniform, the first wind station's mean wind at that time; synthetic gust timing requires explicit opt-in.</item>
@@ -182,6 +182,73 @@ namespace FerrySim.Core.Env
 		/// <summary>Water surface height above NAVD88 at a world position and simulation time, m.</summary>
 		public double SampleWaterLevel(double north, double east, double time) => WaterLevelAt(north, east, HeldPackTime(time));
 
+		/// <summary>
+		/// Writes normalized, time-independent tide-gauge weights in pack station order, at the
+		/// supplied offset. Does not sample the series or update coverage counters. A dot product
+		/// with the gauge levels at the same held pack time gives the local tide (to rounding).
+		/// The physics path retains its original unnormalized sum/divide and interpolation order;
+		/// a normalized dot product need not be bit-identical except for one-hot weights (an external
+		/// sum can still lose the sign of a zero level).
+		/// </summary>
+		/// <exception cref="ArgumentException">The weight storage is null or too short at the given offset.</exception>
+		public void WaterLevelWeights(double north, double east, double[] weights, int offset)
+		{
+			if (weights == null || offset < 0 || offset > weights.Length - _gauges.Length)
+				throw new ArgumentException("Gauge weight storage is too small.", nameof(weights));
+
+			if (_blend == null)
+			{
+				WriteIdwWeights(north, east, _gaugeNorth, _gaugeEast, null, 1.0, weights, offset);
+				return;
+			}
+
+			Array.Clear(weights, offset, _gauges.Length);
+			TideMix(north, east, out var northern, out var inner);
+			if (northern > 0)
+				WriteIdwWeights(north, east, _northGaugeNorth, _northGaugeEast, _northIndices, northern, weights, offset);
+			if (northern < 1)
+			{
+				weights[offset + _outerGauge] = (1.0 - northern) * (1.0 - inner);
+				weights[offset + _innerGauge] = (1.0 - northern) * inner;
+			}
+		}
+
+		// Normalization is intentionally only for the accessor: InverseDistanceSquared.Blend
+		// sums raw weight*level then divides once, which the legacy physics hashes require.
+		private static void WriteIdwWeights(double north, double east, double[] stationNorth, double[] stationEast,
+			int[] indices, double fraction, double[] weights, int offset)
+		{
+			if (stationNorth.Length == 1)
+			{
+				weights[offset + (indices == null ? 0 : indices[0])] = fraction;
+				return;
+			}
+
+			var total = 0.0;
+			var at = -1;
+			for (var i = 0; i < stationNorth.Length; i++)
+			{
+				var dn = north - stationNorth[i];
+				var de = east - stationEast[i];
+				var squared = dn * dn + de * de;
+				if (squared <= InverseDistanceSquared.AtStation)
+				{
+					at = i;
+					break;
+				}
+				var index = offset + (indices == null ? i : indices[i]);
+				weights[index] = 1.0 / squared;
+				total += weights[index];
+			}
+
+			for (var i = 0; i < stationNorth.Length; i++)
+			{
+				var index = offset + (indices == null ? i : indices[i]);
+				var share = at >= 0 ? (i == at ? 1.0 : 0.0) : weights[index] / total;
+				weights[index] = fraction * share;
+			}
+		}
+
 		/// <summary>Bed elevation (NAVD88 m, positive up) at a world position, without counting a sample.</summary>
 		public BedSample SampleBedElevation(double north, double east, out double bedElevation) => _depth.Sample(north, east, out bedElevation);
 
@@ -202,17 +269,39 @@ namespace FerrySim.Core.Env
 
 			if (_blend == null)
 				return InverseDistanceSquared.Blend(north, east, _gaugeNorth, _gaugeEast, _levels);
-			var projected = north * _blend.AxisNorth + east * _blend.AxisEast;
-			if (projected >= _blend.North)
+			var domain = TideMix(north, east, out var transition, out var fraction);
+			if (domain == TideDomain.North)
 				return InverseDistanceSquared.Blend(north, east, _northGaugeNorth, _northGaugeEast, _northLevels);
-			var progress = ((north - _blend.InletNorth) * _inletDn + (east - _blend.InletEast) * _inletDe) / _inletLengthSquared;
-			var fraction = SmoothStep(progress);
 			var southern = fraction <= 0 ? _levels[_outerGauge] : fraction >= 1 ? _levels[_innerGauge] :
 				_levels[_outerGauge] + fraction * (_levels[_innerGauge] - _levels[_outerGauge]);
-			if (projected <= _blend.South) return southern;
+			if (domain == TideDomain.South) return southern;
 			var legacy = InverseDistanceSquared.Blend(north, east, _northGaugeNorth, _northGaugeEast, _northLevels);
-			var transition = SmoothStep((projected - _blend.South) / (_blend.North - _blend.South));
 			return southern + transition * (legacy - southern);
+		}
+
+		private enum TideDomain { North, South, Transition }
+
+		// Both the physics evaluation and normalized weights use precisely these domain
+		// fractions. Keep the branch separately from the fraction: near a transition edge
+		// smoothstep may round to 0 or 1, but the legacy physics still evaluates its lerp.
+		private TideDomain TideMix(double north, double east, out double northern, out double inner)
+		{
+			var projected = north * _blend.AxisNorth + east * _blend.AxisEast;
+			if (projected >= _blend.North)
+			{
+				northern = 1;
+				inner = 0;
+				return TideDomain.North;
+			}
+			var progress = ((north - _blend.InletNorth) * _inletDn + (east - _blend.InletEast) * _inletDe) / _inletLengthSquared;
+			inner = SmoothStep(progress);
+			if (projected <= _blend.South)
+			{
+				northern = 0;
+				return TideDomain.South;
+			}
+			northern = SmoothStep((projected - _blend.South) / (_blend.North - _blend.South));
+			return TideDomain.Transition;
 		}
 
 		private static double SmoothStep(double x)
