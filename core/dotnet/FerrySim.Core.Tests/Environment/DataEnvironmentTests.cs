@@ -129,6 +129,39 @@ namespace FerrySim.Core.Tests.Env
 		}
 
 		[Test]
+		public void SouthernDomainUsesOnlyItsTwoGaugesAndPreservesLegacyBitsNorthOfTransition()
+		{
+			var gauges = new[] {
+				PackFixtures.Gauge("legacy", 5000, 0, t => 30.0),
+				PackFixtures.Gauge("legacy2", 7000, 10000, t => 13.0),
+				PackFixtures.Gauge("outer", -5000, 0, t => 1.0),
+				PackFixtures.Gauge("inner", -5000, 10000, t => 3.0)
+			};
+			var depth = PackFixtures.Depth(20, PackFixtures.FlatGrid("g", -10000, -10000, 10000, 3, 3, -5));
+			var oldPack = new EnvironmentPack(PackFixtures.Region, PackFixtures.Date, PackFixtures.Epoch,
+				PackFixtures.CoverageStart, PackFixtures.CoverageEnd, depth, new[] { StillWater }, new[] { gauges[0], gauges[1] }, new[] { StillAir }, null, "");
+			var rule = new WaterLevelBlend(1, 0, -2000, 2000, -5000, 0, "outer", "inner", new[] { "legacy", "legacy2" });
+			var newPack = new EnvironmentPack(PackFixtures.Region, PackFixtures.Date, PackFixtures.Epoch,
+				PackFixtures.CoverageStart, PackFixtures.CoverageEnd, depth, new[] { StillWater }, gauges, new[] { StillAir }, null, "", null, rule);
+			var old = new DataEnvironment(oldPack, PackFixtures.Epoch);
+			var env = new DataEnvironment(newPack, PackFixtures.Epoch);
+			Assert.That(env.SampleWaterLevel(-5000, 0, 0), Is.EqualTo(1));
+			Assert.That(env.SampleWaterLevel(-5000, 5000, 0), Is.EqualTo(2));
+			Assert.That(env.SampleWaterLevel(-5000, 10000, 0), Is.EqualTo(3));
+			foreach (var north in new[] { 2000d, 3000d, 5000d, 7000d })
+				foreach (var east in new[] { -1000d, 0d, 5000d, 10000d })
+					Assert.That(BitConverter.DoubleToInt64Bits(env.SampleWaterLevel(north, east, 0)),
+						Is.EqualTo(BitConverter.DoubleToInt64Bits(old.SampleWaterLevel(north, east, 0))));
+			foreach (var boundary in new[] { -2000d, 2000d })
+				Assert.That(Math.Abs(env.SampleWaterLevel(boundary - .001, 5000, 0) - env.SampleWaterLevel(boundary + .001, 5000, 0)), Is.LessThan(1e-4));
+			// Warm the path before measuring.
+			env.SampleWaterLevel(-3000, 5000, 1);
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			for (var k = 0; k < 1000; k++) env.SampleWaterLevel(-3000 + k, 5000, k);
+			Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+		}
+
+		[Test]
 		public void Tide_RaisesAndLowersTheDepth()
 		{
 			// A semidiurnal tide of 0.7 m amplitude at the gauge: depth follows the level over the bed.

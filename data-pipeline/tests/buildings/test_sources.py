@@ -131,3 +131,21 @@ def test_capped_subchunk_failure_publishes_explicit_missing_coverage_then_stops(
 	assert len(result['coverage']['missing'])==16
 	assert len(calls)==1
 	assert (tmp_path/'cache'/'inventory.json').is_file()
+
+
+def test_nyc_503_uses_verified_certifi_context_and_stops_without_retry(tmp_path, monkeypatch):
+	import ssl
+	import urllib.error
+	calls = []
+	def unavailable(request, **kwargs):
+		calls.append(kwargs["context"])
+		raise urllib.error.HTTPError(request.full_url, 503, "Service Unavailable", {}, None)
+	monkeypatch.setattr(sources.fetcher.urllib.request, "urlopen", unavailable)
+	policy = sources.RequestPolicy()
+	with pytest.raises(ValueError, match="503.*retry later"):
+		sources.download(tmp_path, "nyc_0_0_0000.json", sources.NYC_API, kind="nyc", policy=policy)
+	assert policy.requests == len(calls) == 1
+	assert calls[0].verify_mode == ssl.CERT_REQUIRED
+	assert calls[0].check_hostname
+	assert not (tmp_path/"nyc_0_0_0000.json").exists()
+	assert not sources.pins(tmp_path).files

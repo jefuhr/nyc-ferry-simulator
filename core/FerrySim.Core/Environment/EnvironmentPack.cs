@@ -3,6 +3,46 @@ using System.Collections.Generic;
 
 namespace FerrySim.Core.Env
 {
+	/// <summary>Optional spatial tide domain: smooth transition from the original station blend to
+	/// an outer-gauge/inlet proxy and inner-gauge tide interpolated along the inlet-to-inner axis.</summary>
+	public sealed class WaterLevelBlend
+	{
+		public WaterLevelBlend(double axisNorth, double axisEast, double south, double north, double inletNorth, double inletEast,
+			string outerGauge, string innerGauge, IReadOnlyList<string> northGauges)
+		{
+			if (!SeriesTime.IsFinite(axisNorth) || !SeriesTime.IsFinite(axisEast) ||
+				Math.Abs(axisNorth * axisNorth + axisEast * axisEast - 1) > 1e-9 ||
+				!SeriesTime.IsFinite(south) || !SeriesTime.IsFinite(north) || !(north > south) ||
+				!SeriesTime.IsFinite(inletNorth) || !SeriesTime.IsFinite(inletEast) ||
+				string.IsNullOrEmpty(outerGauge) || string.IsNullOrEmpty(innerGauge) || outerGauge == innerGauge)
+				throw new ArgumentException("Invalid water-level blend domain.");
+			AxisNorth = axisNorth;
+			AxisEast = axisEast;
+			South = south;
+			North = north;
+			InletNorth = inletNorth;
+			InletEast = inletEast;
+			OuterGauge = outerGauge;
+			InnerGauge = innerGauge;
+			if (northGauges == null || northGauges.Count == 0)
+				throw new ArgumentException("Water-level blend needs northern gauges.");
+			var seen = new HashSet<string>(StringComparer.Ordinal) { outerGauge, innerGauge };
+			foreach (var id in northGauges)
+				if (string.IsNullOrEmpty(id) || !seen.Add(id))
+					throw new ArgumentException("Water-level blend gauge sets must be distinct and nonempty.");
+			NorthGauges = Array.AsReadOnly(new List<string>(northGauges).ToArray());
+		}
+		public double AxisNorth { get; }
+		public double AxisEast { get; }
+		public double South { get; }
+		public double North { get; }
+		public double InletNorth { get; }
+		public double InletEast { get; }
+		public string OuterGauge { get; }
+		public string InnerGauge { get; }
+		public IReadOnlyList<string> NorthGauges { get; }
+	}
+
 	/// <summary>
 	/// Everything the simulator knows about the water and the air for one scenario day in one region (format
 	/// <c>ferrysim-env/1</c>): the day's tide, current and wind series and the region's depth set. Immutable once built,
@@ -45,7 +85,7 @@ namespace FerrySim.Core.Env
 		/// <param name="currentField">The region's basis; every station it names must be one of <paramref name="currents"/>.</param>
 		public EnvironmentPack(string region, string date, DateTimeOffset epochUtc, double coverageStart, double coverageEnd, DepthSet depth,
 			IReadOnlyList<CurrentStation> currents, IReadOnlyList<WaterLevelStation> waterLevels, IReadOnlyList<WindStation> winds,
-			IReadOnlyList<string> notes, string digest, CurrentFieldBasis currentField)
+			IReadOnlyList<string> notes, string digest, CurrentFieldBasis currentField, WaterLevelBlend waterLevelBlend = null)
 		{
 			if (string.IsNullOrEmpty(region) || string.IsNullOrEmpty(date))
 			{
@@ -85,6 +125,21 @@ namespace FerrySim.Core.Env
 			}
 
 			CurrentField = currentField;
+			if (waterLevelBlend != null)
+			{
+				var outer = Array.FindIndex(_waterLevels, g => g.Id == waterLevelBlend.OuterGauge);
+				var inner = Array.FindIndex(_waterLevels, g => g.Id == waterLevelBlend.InnerGauge);
+				if (outer < 0 || inner < 0 || _waterLevels.Length != waterLevelBlend.NorthGauges.Count + 2)
+					throw new ArgumentException("Water-level blend gauge domains must cover the pack exactly.");
+				foreach (var id in waterLevelBlend.NorthGauges)
+					if (Array.FindIndex(_waterLevels, g => g.Id == id) < 0)
+						throw new ArgumentException("Water-level blend names a missing northern gauge.");
+				var dn = _waterLevels[inner].North - waterLevelBlend.InletNorth;
+				var de = _waterLevels[inner].East - waterLevelBlend.InletEast;
+				if (!(dn * dn + de * de > 1e-12) || !SeriesTime.IsFinite(dn * dn + de * de))
+					throw new ArgumentException("Water-level blend inlet and inner gauge must be distinct.");
+			}
+			WaterLevelBlend = waterLevelBlend;
 
 			var gaps = new List<SeriesGap>();
 			foreach (var station in _currents)
@@ -127,6 +182,8 @@ namespace FerrySim.Core.Env
 		public IReadOnlyList<CurrentStation> CurrentStations => _currents;
 
 		public IReadOnlyList<WaterLevelStation> WaterLevelStations => _waterLevels;
+
+		public WaterLevelBlend WaterLevelBlend { get; }
 
 		/// <summary>The day's wind stations; empty when no station had data, and the air is then taken as still.</summary>
 		public IReadOnlyList<WindStation> WindStations => _winds;

@@ -17,6 +17,10 @@ MAX_REQUESTS = 240
 MAX_ATTEMPTS = 3
 
 
+class RetryLater(ValueError):
+	"""A public dataset is unavailable or throttling; stop without retrying in this run."""
+
+
 class RequestPolicy:
 	"""One request at a time, bounded attempts, exponential backoff and jitter; no output randomness."""
 	def __init__(self, max_requests=MAX_REQUESTS):
@@ -116,7 +120,23 @@ def download(cache, name, url, force=False, kind="json", pause=1.0, policy=None)
 			raise ValueError('Overpass response missing osm_base timestamp')
 	original = fetcher._download
 	original_agent = fetcher.USER_AGENT
+	original_open = fetcher.urllib.request.urlopen
 	try:
+		if urlsplit(url).hostname == "data.cityofnewyork.us":
+			# NYC Open Data presents a chain the macOS system bundle may not trust.
+			# Use the already locked certifi CA bundle, always verify hostname and chain.
+			import certifi
+			import ssl
+			import urllib.error
+			context = ssl.create_default_context(cafile=certifi.where())
+			def nyc_open(request, **kwargs):
+				try:
+					return original_open(request, context=context, **kwargs)
+				except urllib.error.HTTPError as error:
+					if error.code in (429, 503):
+						raise RetryLater(f"NYC Open Data HTTP {error.code}; retry later") from error
+					raise
+			fetcher.urllib.request.urlopen = nyc_open
 		if policy is not None:
 			fetcher._download = lambda u,p: policy.download(original,u,p)
 		fetcher.USER_AGENT = "ferrydata-buildings/0.1 (NYC Ferry Simulator; public LoD1 skyline; sequential cached research)"
@@ -124,6 +144,7 @@ def download(cache, name, url, force=False, kind="json", pause=1.0, policy=None)
 	finally:
 		fetcher._download = original
 		fetcher.USER_AGENT = original_agent
+		fetcher.urllib.request.urlopen = original_open
 	if state == "downloaded":
 		time.sleep(pause)
 	data=read_json(cache/name)

@@ -229,6 +229,9 @@ def build(days, log=print):
 			water_stations.append(station)
 		else:
 			skipped_datums.append(f'Water gauge {station_id} ({station["name"]}) omitted: no NAVD88 datum; no datum substitution.')
+	from ferrydata.environment import water_blend
+	current_catalogue = json.loads(tiles._cached(coops.SOURCE, "stations_currentpredictions.json").read_text())["stations"]
+	tide_rule = water_blend.harbor_rule(current_catalogue, water_stations)
 	log(f'[build] harbor depth: {len(active)} tile grids of {CELL_M:g} m cells', flush=True)
 	depth_manifest, depth_stats = build_depth(root, env / 'depth', CELL_M, log)
 	depth_hash = pack.read_digest(env / 'depth')
@@ -293,7 +296,7 @@ def build(days, log=print):
 				break
 		if not station_metadata['wind_stations']:
 			notes.append('No wind station has valid observations for this day; empty wind.csv represents still air in the core coverage report.')
-		metadata = pack.write_day(root=env, region=REGION, day=day, depth_digest=depth_hash, **station_metadata, **rows, notes=notes)
+		metadata = pack.write_day(root=env, region=REGION, day=day, depth_digest=depth_hash, **station_metadata, **rows, notes=notes, water_level_blend=tide_rule)
 		day_hash = pack.read_digest(env / 'days' / day)
 		daily[day] = dict(digest=day_hash, **stats, notes=metadata['notes'])
 		log(f'  day digest {day_hash}', flush=True)

@@ -79,7 +79,9 @@ FIELD_PARAMETERS = dict(cell_m='number', computation_north_m=['number'], computa
 	tolerance='number')
 FIELD = dict(format='text', region='text', method='text', stations=[FIELD_STATION], grids=[FIELD_GRID], parameters=FIELD_PARAMETERS,
 	sources=[SOURCE], notes=['text'])
-OPTIONAL = {id(SOURCE): {'note': 'nullable-text'}, id(DAY): {'field_digest': 'hex'}, id(CURRENT_STATION): {'derivation': DERIVATION}}
+WATER_LEVEL_BLEND = dict(transition_axis_ne=["number"], transition_south_m="number", transition_north_m="number",
+	inlet_ne_m=["number"], outer_gauge="text", inner_gauge="text", north_gauges=["text"])
+OPTIONAL = {id(SOURCE): {'note': 'nullable-text'}, id(DAY): {'field_digest': 'hex', 'water_level_blend': WATER_LEVEL_BLEND}, id(CURRENT_STATION): {'derivation': DERIVATION}}
 
 FIELD_FORMAT = 'ferrysim-env-field/1'
 FIELD_METHOD = 'channel-harmonic/1'
@@ -223,7 +225,7 @@ def write_field(directory, region, stations, grids, parameters, sources, notes):
 
 
 def write_day(root, region, day, depth_digest, current_stations, water_level_stations, wind_stations, currents, water_levels, wind, notes,
-	field_digest=None):
+	field_digest=None, water_level_blend=None):
 	directory = Path(root) / 'days' / day
 	directory.mkdir(parents=True, exist_ok=True)
 	files = {}
@@ -239,6 +241,11 @@ def write_day(root, region, day, depth_digest, current_stations, water_level_sta
 		time_coverage_s=list(series.COVERAGE), depth_digest=depth_digest)
 	if field_digest is not None:
 		metadata['field_digest'] = field_digest
+	if water_level_blend is not None:
+		from ferrydata.environment import water_blend
+		_validate(water_level_blend, WATER_LEVEL_BLEND, "water_level_blend")
+		water_blend.validate(water_level_blend, water_level_stations)
+		metadata["water_level_blend"] = water_level_blend
 	metadata.update(current_stations=current_stations, water_level_stations=water_level_stations,
 		wind_stations=wind_stations, files=files, notes=sorted(set(notes)))
 	write_json(directory / 'manifest.json', metadata)
@@ -449,6 +456,9 @@ def verify(root):
 			continue
 		metadata = _read_manifest(directory)
 		_validate(metadata, DAY, str(directory / 'manifest.json'))
+		if "water_level_blend" in metadata:
+			from ferrydata.environment import water_blend
+			water_blend.validate(metadata["water_level_blend"], metadata["water_level_stations"])
 		if metadata['format'] != 'ferrysim-env/1' or not metadata['region'] or metadata['region'] != depth['region']:
 			raise ValueError(f'{directory}: format/region mismatch')
 		if re.fullmatch('[0-9]{4}-[0-9]{2}-[0-9]{2}', metadata['date']) is None or date.fromisoformat(metadata['date']).year < 2007:
