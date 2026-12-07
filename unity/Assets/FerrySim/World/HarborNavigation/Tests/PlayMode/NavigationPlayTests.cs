@@ -39,6 +39,8 @@ namespace FerrySim.World.HarborNavigation.Tests.PlayMode
 		{
 			var path = Path.GetFullPath(Path.Combine(Application.dataPath, "../../data/processed/harbor/runtime"));
 			var pack = HarborRuntimePackJson.Load(path);
+			var tileIndex = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(path), "index.json")));
+			Assert.That((double)tileIndex["margin_m"], Is.EqualTo(HarborNavigationWorld.ExportTileMarginMetres), "runtime omission bound matches the exporter tile margin");
 			var root = new GameObject("real navigation");
 			try
 			{

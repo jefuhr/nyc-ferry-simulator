@@ -136,6 +136,40 @@ namespace FerrySim.World.HarborNavigation.Tests
 			Assert.That(_world.OmittedAidIds, Is.Empty);
 		}
 
+		[TestCase(100, 5000)] // Review finding 7: 4500 m beyond the east edge.
+		[TestCase(100, 750.01)]
+		[TestCase(100, -250.01)]
+		[TestCase(750.01, 100)]
+		[TestCase(-250.01, 100)]
+		[TestCase(750.01, 750)]
+		[TestCase(double.NaN, 100)]
+		[TestCase(100, double.NaN)]
+		[TestCase(double.PositiveInfinity, 100)]
+		[TestCase(100, double.NegativeInfinity)]
+		public void AidBeyondTileMarginOrNonfinitePositionIsADataFault(double north, double east)
+		{
+			var pack = RebuildForAids(new[] { Aid("bad-position", north, east) });
+			var exception = Assert.Throws<ArgumentException>(() => _world.Build(pack, _geo, new SpatialWater(), null));
+			Assert.That(exception.Message, Does.Contain("bad-position"));
+			Assert.That(_world.BoundaryAidsOmitted, Is.Zero);
+			Assert.That(_world.OmittedAidIds, Is.Empty);
+		}
+
+		[TestCase(100, 750)]
+		[TestCase(100, -250)]
+		[TestCase(750, 100)]
+		[TestCase(-250, 100)]
+		[TestCase(750, 750)] // The exporter grows its square on both axes, including the corner.
+		public void AidExactlyAtInclusiveTileMarginIsOmitted(double north, double east)
+		{
+			var aid = Aid("margin-edge", north, east);
+			var pack = RebuildForAids(new[] { aid });
+			_world.Build(pack, _geo, new SpatialWater(), null);
+			Assert.That(_world.OmittedAidIds, Is.EqualTo(new[] { aid.Id }));
+			Assert.That(_world.BoundaryAidsOmitted, Is.EqualTo(1));
+			Assert.That(_world.Aids, Is.Empty);
+		}
+
 		private static HarborAid Aid(string id, double north, double east) =>
 			new HarborAid("enc:" + id, id, new FerrySim.Core.Contracts.HorizontalVector(north, east), HarborValue.Null);
 
