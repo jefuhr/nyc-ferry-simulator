@@ -171,6 +171,13 @@ namespace FerrySim.World.Sea.Tests
 			Assert.That(samples, Is.Zero);
 		}
 
+		// The worst case: 24 sources crowded in the target. The limit is 1.9 ms, provisional until the harbor benchmark against
+		// main says what waves and wakes do to the frame tail (it was 1.5 ms with a 384-texel, 600 m target). Measured on the
+		// mamdani Mac mini (Metal), render and wait less readback: 1.75 to 2.0 ms with 544 texels over 850 m, of which about
+		// 0.47 ms is the floor (the pieces rasterised with the fragment returning at once) and about 0.9 ms the wake heights.
+		// The target cannot shrink: it must cover the square the sea draws at full amplitude (SeaClipmapLayout.FadeStart plus
+		// its snap and fade), and its texel is tied to the core's band limit (KelvinWake.DrawnTexel), which keeps the drawn wake
+		// within 5 cm of the core between texels.
 		[UnityTest]
 		public IEnumerator Cost_With24Sources()
 		{
@@ -228,7 +235,118 @@ namespace FerrySim.World.Sea.Tests
 			File.WriteAllText(Path.Combine(ArtifactDirectory, "wake-performance.json"), report.ToString());
 			Debug.Log($"Wake renderer cost, 24 sources: main {Summary(main)}; render and wait {Summary(gpu)}; readback only {Summary(roundTrip)}");
 			Assert.That(main.Average(), Is.LessThan(1.0), "the main-thread work stays under a millisecond");
-			Assert.That(gpu.Average() - roundTrip.Average(), Is.LessThan(1.5), "the pass with 24 crowded sources stays under 1.5 ms");
+			Assert.That(gpu.Average() - roundTrip.Average(), Is.LessThan(1.9), "the pass with 24 crowded sources stays under 1.9 ms (provisional)");
+		}
+
+		// The pass on the core's harbor-scale cost fixture (WakeTraffic.Harbor485), for the frame-tail discussion: the camera at
+		// the Battery, in the East River off East 34th Street and in the Narrows (WGS84 points in the world frame), each at its
+		// busiest minute (most traffic sources on average) and a typical one (the median minute), the own ship sailing through
+		// the camera's point at 12.5 m/s. Which minutes those are is worked out on the CPU from the sources the renderer would
+		// pick each second; then 180 frames are measured as in Cost_With24Sources. The fixture is synthetic: its grid reaches
+		// 7 km south of the origin, so the Narrows (10.4 km south) has no traffic in it.
+		[UnityTest]
+		public IEnumerator Cost_OnTheHarbor485Fixture_AtThreePlaces()
+		{
+			var field = new TrafficWakeField(new TrafficReplay(WakeTraffic.Pack(WakeTraffic.Harbor485())), 0, -1);
+			var places = new[]
+			{
+				("the Battery", 40.7000, -74.0170),
+				("the East River off East 34th Street", 40.7430, -73.9690),
+				("the Narrows", 40.6066, -74.0447),
+			};
+			const double first = 43100, last = 43760, speed = 12.5;
+			var report = new StringBuilder();
+			report.Append("{\n\t\"machine\": \"").Append((SystemInfo.deviceModel + ", " + SystemInfo.processorType + ", " + SystemInfo.graphicsDeviceName + " (" + SystemInfo.graphicsDeviceType + ")").Replace("\"", "'")).Append("\",\n");
+			report.Append("\t\"context\": \"Harbor485 fixture, own ship at 12.5 m/s through the camera point; pass_ms = render and wait less readback, mean over 180 frames; sources = own ship plus traffic.\",\n\t\"places\": [\n");
+			var lines = new List<string>();
+			var worstPass = 0.0;
+			var watch = new Stopwatch();
+			for (var p = 0; p < places.Length; p++)
+			{
+				var (name, latitude, longitude) = places[p];
+				FerrySim.Core.Contracts.Geodesy.LocalTangentPlane.World.ToNed(new FerrySim.Core.Contracts.Geodesy.GeodeticPosition(latitude, longitude), 0.0,
+					out var north, out var east, out _);
+
+				// Traffic sources the renderer would pick, each second, minute by minute.
+				var scan = new WakeSources();
+				scan.Configure(field, 26, 8, 1.5);
+				var centreNorth = Math.Round(north / WakeRenderer.Texel) * WakeRenderer.Texel;
+				var centreEast = Math.Round(east / WakeRenderer.Texel) * WakeRenderer.Texel;
+				var minutes = new List<(double Start, double Mean)>();
+				for (var start = first; start + 60 <= last + 1e-9; start += 60)
+				{
+					var sum = 0.0;
+					for (var t = start; t < start + 60; t += 1)
+					{
+						scan.Update(t, false, 0, 0, 0, north, east, centreNorth, centreEast);
+						sum += scan.Count;
+					}
+
+					minutes.Add((start, sum / 60));
+				}
+
+				var byMean = minutes.OrderBy(m => m.Mean).ToList();
+				var chosen = new[] { ("busiest", byMean[byMean.Count - 1]), ("typical", byMean[byMean.Count / 2]) };
+				for (var c = 0; c < chosen.Length; c++)
+				{
+					var (kind, minute) = chosen[c];
+					var middle = minute.Start + 30;
+					_wakes.Configure(field, 26, 8, 1.5);
+					// The own ship's track: 70 s of frames up to the measured ones, the camera riding with it.
+					for (var t = middle - 70; t < middle; t += 0.25)
+					{
+						var own = north + speed * (t - middle);
+						_wakes.Render(t, true, own, east, speed, own, east);
+					}
+
+					var gpu = new List<double>();
+					var sources = new List<double>();
+					for (var frame = 0; frame < 180; frame++)
+					{
+						var t = middle + frame / 60.0;
+						var own = north + speed * (t - middle);
+						AsyncGPUReadback.Request(_wakes.Target, 0, 0, 1, 0, 1, 0, 1).WaitForCompletion();
+						watch.Restart();
+						_wakes.Render(t, true, own, east, speed, own, east);
+						AsyncGPUReadback.Request(_wakes.Target, 0, 0, 1, 0, 1, 0, 1).WaitForCompletion();
+						watch.Stop();
+						gpu.Add(watch.Elapsed.TotalMilliseconds);
+						sources.Add(_wakes.Sources.Count);
+						yield return null;
+					}
+
+					var roundTrip = new List<double>();
+					for (var frame = 0; frame < 60; frame++)
+					{
+						AsyncGPUReadback.Request(_wakes.Target, 0, 0, 1, 0, 1, 0, 1).WaitForCompletion();
+						watch.Restart();
+						AsyncGPUReadback.Request(_wakes.Target, 0, 0, 1, 0, 1, 0, 1).WaitForCompletion();
+						watch.Stop();
+						roundTrip.Add(watch.Elapsed.TotalMilliseconds);
+						yield return null;
+					}
+
+					var pass = gpu.Average() - roundTrip.Average();
+					worstPass = Math.Max(worstPass, pass);
+					var line = string.Format(CultureInfo.InvariantCulture,
+						"{0}, {1} minute (pack {2:F0} to {3:F0} s, {4:F1} traffic sources on average over it): camera at ({5:F0}, {6:F0}) m, " +
+						"sources drawn {7:F1} mean, {8:F0} max (own ship included); pass {9:F3} ms (render and wait {10}; readback only {11})",
+						name, kind, minute.Start, minute.Start + 60, minute.Mean, north, east, sources.Average(), sources.Max(), pass, Summary(gpu), Summary(roundTrip));
+					lines.Add(line);
+					Debug.Log("Wake pass on Harbor485: " + line);
+					report.AppendFormat(CultureInfo.InvariantCulture,
+						"\t\t{{\"place\": \"{0}\", \"minute\": \"{1}\", \"pack_start_s\": {2:F0}, \"traffic_sources_minute_mean\": {3:F2}, \"north_m\": {4:F1}, \"east_m\": {5:F1}, " +
+						"\"sources_mean\": {6:F2}, \"sources_max\": {7:F0}, \"pass_ms\": {8:F4}, \"render_and_wait_ms\": {9}, \"readback_only_ms\": {10}}}{11}\n",
+						name, kind, minute.Start, minute.Mean, north, east, sources.Average(), sources.Max(), pass, Json(gpu), Json(roundTrip),
+						p == places.Length - 1 && c == chosen.Length - 1 ? "" : ",");
+				}
+			}
+
+			report.Append("\t]\n}\n");
+			Directory.CreateDirectory(ArtifactDirectory);
+			File.WriteAllText(Path.Combine(ArtifactDirectory, "wake-harbor485.json"), report.ToString());
+			TestContext.WriteLine(string.Join("\n", lines));
+			Assert.That(worstPass, Is.LessThan(1.9), "the pass stays within the provisional 24-source limit");
 		}
 
 		// The member the water reads to decide whether to draw: on while a wake is drawn, off (and the hook cleared) when none is.
