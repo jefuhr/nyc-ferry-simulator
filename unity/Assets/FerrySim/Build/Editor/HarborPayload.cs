@@ -4,11 +4,13 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using FerrySim.Core.Sea;
 using FerrySim.Core.Serialization;
 using FerrySim.Core.World;
 using FerrySim.Core.World.Chart;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEngine;
 
 namespace FerrySim.Build
@@ -110,6 +112,36 @@ namespace FerrySim.Build
 		public static void ValidateRepository(string repo) => Create(repo);
 
 		public const string Chart = Harbor + "/chart";
+		public const string Sea = Harbor + "/sea";
+
+		/// <summary>Verify the exact sea inventory and its linkage to the packaged runtime and depth.</summary>
+		public static SeaPack ValidateSea(string repo, HarborRuntimePack runtime)
+		{
+			if (runtime == null) throw new ArgumentNullException(nameof(runtime));
+			var folder = SafePath(repo, Sea);
+			if (!Directory.Exists(folder)) throw new InvalidOperationException("Missing sea pack: " + Sea);
+			if (!File.Exists(Path.Combine(folder, "DIGEST"))) throw new InvalidOperationException("Missing sea DIGEST: " + Sea + "/DIGEST");
+			try
+			{
+				var sea = SeaPackJson.Load(folder, runtime);
+				sea.CreateField(runtime);
+				return sea;
+			}
+			catch (Exception error) when (error is SeaPackException || error is ArgumentException)
+			{
+				throw new InvalidOperationException("Stale or invalid sea pack: " + folder + ": " + error.Message, error);
+			}
+		}
+
+		/// <summary>The actual preflight file list, shared by the build callback and its inventory tests.</summary>
+		public static IReadOnlyList<string> PlayerFiles(IEnumerable<string> discovered, JObject inventory, bool harborOnly)
+		{
+			var files = (inventory == null ? discovered : discovered.Concat(inventory["files"].Select(entry => (string)entry["path"])))
+				.Distinct(StringComparer.Ordinal).OrderBy(path => path, StringComparer.Ordinal).ToArray();
+			if (inventory != null && harborOnly && !files.SequenceEqual(inventory["files"].Select(entry => (string)entry["path"])))
+				throw new BuildFailedException("A harbor scene field reads data outside the configured inventory.");
+			return files;
+		}
 
 		/// <summary>
 		/// The chart pack as the players will load it: the fixed inventory, every file's SHA-256, the manifest-first DIGEST and
@@ -186,6 +218,8 @@ namespace FerrySim.Build
 			RequirePackaged(repo, files, Harbor + "/runtime");
 			var chart = ValidateChart(repo, runtime);
 			RequirePackaged(repo, files, Chart);
+			var sea = ValidateSea(repo, runtime);
+			RequirePackaged(repo, files, Sea);
 			var envExpected = new HashSet<string>(StringComparer.Ordinal) { "depth/manifest.json", "depth/DIGEST" };
 			foreach (var grid in Read(Path.Combine(harbor, "env/depth/manifest.json"))["grids"]) envExpected.Add("depth/" + (string)grid["file"]);
 			var days = new JArray();
@@ -219,8 +253,8 @@ namespace FerrySim.Build
 			return new JObject
 			{
 				["schema"] = "ferrysim-harbor-player-inventory/1", ["configuration_sha256"] = HashFile(Path.Combine(repo, Configuration)),
-				["schemas"] = new JObject { ["source_index"] = (string)sourceIndex["schema"], ["terrain"] = (string)Read(Path.Combine(harbor, "3dtiles/index.json"))["schema"], ["skyline"] = (string)Read(Path.Combine(harbor, "3dtiles-buildings/index.json"))["schema"], ["runtime"] = (string)runtimeManifest["format"], ["chart"] = "ferrysim-harbor-chart/1", ["environment"] = "ferrysim-env/1", ["depth"] = "ferrysim-env-depth/1", ["traffic"] = "ferrysim-traffic/1" },
-				["source_digests"] = new JObject { ["source_index_sha256"] = HashFile(Path.Combine(harbor, "index.json")), ["terrain_index_sha256"] = HashFile(Path.Combine(harbor, "3dtiles/index.json")), ["skyline_index_sha256"] = HashFile(Path.Combine(harbor, "3dtiles-buildings/index.json")), ["depth"] = depth.Digest, ["runtime"] = runtime.Digest, ["chart"] = chart.Digest, ["chart_runtime"] = chart.RuntimeDigest, ["days"] = days },
+				["schemas"] = new JObject { ["source_index"] = (string)sourceIndex["schema"], ["terrain"] = (string)Read(Path.Combine(harbor, "3dtiles/index.json"))["schema"], ["skyline"] = (string)Read(Path.Combine(harbor, "3dtiles-buildings/index.json"))["schema"], ["runtime"] = (string)runtimeManifest["format"], ["chart"] = "ferrysim-harbor-chart/1", ["sea"] = SeaPack.Format, ["environment"] = "ferrysim-env/1", ["depth"] = "ferrysim-env-depth/1", ["traffic"] = "ferrysim-traffic/1" },
+				["source_digests"] = new JObject { ["source_index_sha256"] = HashFile(Path.Combine(harbor, "index.json")), ["terrain_index_sha256"] = HashFile(Path.Combine(harbor, "3dtiles/index.json")), ["skyline_index_sha256"] = HashFile(Path.Combine(harbor, "3dtiles-buildings/index.json")), ["depth"] = depth.Digest, ["runtime"] = runtime.Digest, ["chart"] = chart.Digest, ["chart_runtime"] = chart.RuntimeDigest, ["sea"] = sea.Digest, ["sea_runtime"] = sea.RuntimeDigest, ["sea_depth"] = sea.EnvironmentDepthDigest, ["days"] = days },
 				["roots"] = new JArray(roots.Select(root => RootRecord(root, inventory))), ["files"] = inventory,
 				["file_count"] = files.Count, ["bytes"] = inventory.Sum(e => (long)e["bytes"]), ["exclusions"] = config["exclusions"].DeepClone(),
 			};

@@ -45,10 +45,7 @@ namespace FerrySim.Build
 				var scenes = RequestedScenes ?? EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
 				_inventory = scenes.Contains(HarborPayload.Scene) ? HarborPayload.Create(PlayerPayload.RepoRoot) : null;
 				var discovered = PlayerPayload.DataFiles(PlayerPayload.FieldsInScenes(scenes), PlayerPayload.RepoRoot);
-				_files = (_inventory == null ? discovered : discovered.Concat(_inventory["files"].Select(entry => (string)entry["path"])))
-					.Distinct(StringComparer.Ordinal).OrderBy(path => path, StringComparer.Ordinal).ToArray();
-				if (_inventory != null && scenes.SequenceEqual(new[] { HarborPayload.Scene }) && !_files.SequenceEqual(_inventory["files"].Select(entry => (string)entry["path"])))
-					throw new BuildFailedException("A harbor scene field reads data outside the configured inventory.");
+				_files = HarborPayload.PlayerFiles(discovered, _inventory, scenes.SequenceEqual(new[] { HarborPayload.Scene }));
 			}
 		}
 

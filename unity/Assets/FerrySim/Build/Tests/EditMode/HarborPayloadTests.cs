@@ -70,6 +70,60 @@ namespace FerrySim.Build.Tests
 			if (!Directory.Exists(Path.Combine(PlayerPayload.RepoRoot, HarborPayload.Harbor))) Assert.Ignore("Copied harbor outputs unavailable");
 			Assert.DoesNotThrow(() => HarborPayload.ValidateRepository(PlayerPayload.RepoRoot));
 		}
+		[Test] public void SeaRootIsConfigured()
+		{
+			var roots = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(PlayerPayload.RepoRoot, HarborPayload.Configuration)))["roots"].Values<string>().ToArray();
+			Assert.That(roots, Does.Contain(HarborPayload.Harbor + "/sea"));
+		}
+
+		[Test, Category("HarborRealData")] public void RealHarborInventoryIncludesVerifiedSea()
+		{
+			var repo = PlayerPayload.RepoRoot;
+			var inventory = HarborPayload.Create(repo);
+			var root = HarborPayload.Harbor + "/sea";
+			var expected = Directory.GetFiles(Path.Combine(repo, root)).Select(f => root + "/" + Path.GetFileName(f)).OrderBy(f => f, StringComparer.Ordinal);
+			Assert.That(inventory["files"].Select(entry => (string)entry["path"]).Where(f => f.StartsWith(root + "/", StringComparison.Ordinal)), Is.EqualTo(expected));
+			Assert.That((string)inventory["source_digests"]["sea"], Is.EqualTo(File.ReadAllText(Path.Combine(repo, root, "DIGEST")).Trim()));
+			Assert.That((string)inventory["source_digests"]["sea_runtime"], Is.EqualTo((string)inventory["source_digests"]["runtime"]));
+			var discovered = PlayerPayload.DataFiles(PlayerPayload.FieldsInScenes(new[] { HarborPayload.Scene }), repo);
+			var final = HarborPayload.PlayerFiles(discovered, inventory, true);
+			Assert.That(final, Is.EqualTo(inventory["files"].Select(entry => (string)entry["path"])));
+			Assert.That(final.Where(f => f.StartsWith(root + "/", StringComparison.Ordinal)), Is.EqualTo(expected));
+		}
+
+		[Test, Category("HarborRealData")] public void MissingOrMismatchedSeaIsRefusedBeforeAnyBuild()
+		{
+			var harbor = Path.Combine(PlayerPayload.RepoRoot, HarborPayload.Harbor);
+			var runtime = FerrySim.Core.Serialization.HarborRuntimePackJson.Load(Path.Combine(harbor, "runtime"));
+			Assert.That(() => HarborPayload.ValidateSea(_root, runtime),
+				Throws.InvalidOperationException.With.Message.Contains("Missing sea pack"));
+			var folder = Path.Combine(_root, HarborPayload.Harbor, "sea");
+			Directory.CreateDirectory(folder);
+			foreach (var file in Directory.GetFiles(Path.Combine(harbor, "sea")))
+				File.Copy(file, Path.Combine(folder, Path.GetFileName(file)));
+			Assert.DoesNotThrow(() => HarborPayload.ValidateSea(_root, runtime));
+			var digestPath = Path.Combine(folder, "DIGEST");
+			var digest = File.ReadAllText(digestPath);
+			File.WriteAllText(digestPath, new string('0', 64) + "\n");
+			Assert.That(() => HarborPayload.ValidateSea(_root, runtime),
+				Throws.InvalidOperationException.With.Message.Contains("DIGEST").And.Message.Contains("digest mismatch"));
+			File.WriteAllText(digestPath, digest);
+			var manifestPath = Path.Combine(folder, "manifest.json");
+			var manifest = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(manifestPath));
+			manifest["runtime_digest"] = new string('a', 64);
+			var manifestBytes = System.Text.Encoding.UTF8.GetBytes(manifest.ToString() + "\n");
+			File.WriteAllBytes(manifestPath, manifestBytes);
+			var names = new[] { "fetch.bin", "exposure.bin", "depth_cap.bin" };
+			var changedDigest = FerrySim.Core.Serialization.EnvironmentPackDigests.FieldDigest(manifestBytes, names,
+				names.Select(name => File.ReadAllBytes(Path.Combine(folder, name))).ToArray());
+			File.WriteAllBytes(digestPath, FerrySim.Core.Serialization.EnvironmentPackDigests.DigestFileBytes(changedDigest));
+			Assert.That(() => HarborPayload.ValidateSea(_root, runtime),
+				Throws.InvalidOperationException.With.Message.Contains("runtime").And.Message.Contains("mismatch"));
+			File.Delete(digestPath);
+			Assert.That(() => HarborPayload.ValidateSea(_root, runtime),
+				Throws.InvalidOperationException.With.Message.Contains("Missing sea DIGEST"));
+		}
+
 		[Test] public void ChartRootIsConfigured()
 		{
 			var roots = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(PlayerPayload.RepoRoot, HarborPayload.Configuration)))["roots"].Values<string>().ToArray();
