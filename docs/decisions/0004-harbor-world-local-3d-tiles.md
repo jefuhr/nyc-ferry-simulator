@@ -4,7 +4,7 @@
 
 ## Context
 
-M3 grows the world from the Lower East River slice to the whole harbor: 29 active 4 km tiles from Bay Ridge and St. George to Ferry Point Park, with a skyline. The slice is imported into Unity assets once and kept resident. Two ways to carry the harbor were measured in M3 wave 1 (`docs/research/world-streaming-spike.md`), on the project's Mac mini (M1, 16 GB), in a development player and in the editor:
+M3 grows the world from the Lower East River slice to the whole harbor: 29 active 4 km tiles from Bay Ridge and St. George to Ferry Point Park, with a skyline. (Record 0006 later grew this to 53 active tiles, south to the Lower Bay and Jamaica Bay.) The slice is imported into Unity assets once and kept resident. Two ways to carry the harbor were measured in M3 wave 1 (`docs/research/world-streaming-spike.md`), on the project's Mac mini (M1, 16 GB), in a development player and in the editor:
 
 - **A:** the pipeline's tiles imported as Unity assets and loaded as additive scenes, either in a ring around the camera or all resident;
 - **B:** local 3D Tiles written by the pipeline and streamed by Cesium for Unity, which already provides the scene's georeference.
