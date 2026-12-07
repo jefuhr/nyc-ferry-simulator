@@ -10,9 +10,11 @@ using UnityEngine.Rendering;
 namespace FerrySim.World.Sea
 {
 	/// <summary>
-	/// Draws the wakes of the own ship and nearby traffic (<see cref="WakeSources"/>) into a camera-centred 384 by 384 RG
-	/// half-float target covering 600 m (1.5625 m texels: the 5 cm of ADR 0006 holds between texels too, and the pass fits
-	/// its 1.5 ms), red the wake height (m) and green the foam (0..1), and hands it to the water through
+	/// Draws the wakes of the own ship and nearby traffic (<see cref="WakeSources"/>) into a camera-centred 544 by 544 RG
+	/// half-float target covering 850 m (1.5625 m texels, <see cref="KelvinWake.DrawnTexel"/>: the core's wake is band-limited
+	/// to them, so the 5 cm of ADR 0006 holds between texels too), out to past the square the sea draws at full amplitude
+	/// and fading to zero just inside its edge (<see cref="EdgeFadeStart"/>, <see cref="EdgeFadeEnd"/>), red the wake height
+	/// (m) and green the foam (0..1), and hands it to the water through
 	/// <see cref="SeaWakeHook"/>. One preallocated mesh of pieces hugging each source's wedge (<see cref="WakeSources.Pieces"/>:
 	/// a rectangle per segment of its track and a piece outside each turn, only those meeting the target) is drawn
 	/// additively by a fixed <see cref="CommandBuffer"/> run with <see cref="Graphics.ExecuteCommandBuffer"/>: no renderer
@@ -36,13 +38,27 @@ namespace FerrySim.World.Sea
 	public sealed class WakeRenderer : MonoBehaviour
 	{
 		/// <summary>Texels a side.</summary>
-		public const int Resolution = 384;
+		public const int Resolution = 544;
 
-		/// <summary>Side of the square the target covers, m.</summary>
-		public const double Size = 600.0;
+		/// <summary>
+		/// One texel, m (exact in binary): the core's <see cref="KelvinWake.DrawnTexel"/>, which the wake's short-wave cut, cusp
+		/// edge and rounding are tied to, so the pattern stays one the target can hold.
+		/// </summary>
+		public const double Texel = KelvinWake.DrawnTexel;
 
-		/// <summary>One texel, m (exact in binary).</summary>
-		public const double Texel = Size / Resolution;
+		/// <summary>Side of the square the target covers, m (850 m): the sea's full-amplitude square, its fade margin and the edge texels.</summary>
+		public const double Size = Resolution * Texel;
+
+		/// <summary>
+		/// Chebyshev distance from the target centre within which the wake is drawn whole, m: the square the sea draws at full
+		/// amplitude (<see cref="SeaClipmapLayout.FadeStart"/> around the camera snapped to the clipmap's grid, up to half a snap
+		/// step away), a texel for the target centre's own snap and the bilinear read beyond it, and a metre for the clipmap
+		/// frame's slight difference from world north and east.
+		/// </summary>
+		public const double EdgeFadeStart = SeaClipmapLayout.FadeStart + 0.5 * SeaClipmapLayout.SnapSpacing + 2.0 * Texel + 1.0;
+
+		/// <summary>Chebyshev distance from the target centre at which the wake has faded to zero, m: a texel inside the edge, so the edge texels the water clamps to are zero.</summary>
+		public const double EdgeFadeEnd = 0.5 * Size - Texel;
 
 		public const string ShaderName = "Hidden/FerrySim/WakeRibbon";
 
@@ -51,6 +67,7 @@ namespace FerrySim.World.Sea
 		private static readonly int SourceId = Shader.PropertyToID("_WakeSource");
 		private static readonly int TransformId = Shader.PropertyToID("_WakeTransform");
 		private static readonly int WindowId = Shader.PropertyToID("_WakeWindow");
+		private static readonly int EdgeId = Shader.PropertyToID("_WakeEdge");
 		private static readonly int Kelvin0Id = Shader.PropertyToID("_WakeKelvin0");
 		private static readonly int Kelvin1Id = Shader.PropertyToID("_WakeKelvin1");
 		private static readonly int Kelvin2Id = Shader.PropertyToID("_WakeKelvin2");
@@ -155,7 +172,7 @@ namespace FerrySim.World.Sea
 			Drawing = _sources.Count > 0;
 			if (Drawing)
 			{
-				_sources.Pieces(_vertices, _windows, 0.5 * Size, true);
+				_sources.Pieces(_vertices, _windows, EdgeFadeEnd, true);
 				_mesh.SetVertices(_vertices, 0, _vertices.Length);
 				_mesh.SetUVs(1, _windows, 0, _windows.Length);
 				_material.SetVector(NoiseOriginId, new Vector4((float)Modulo(CenterEast, NoisePeriod), (float)Modulo(CenterNorth, NoisePeriod),
@@ -252,12 +269,13 @@ namespace FerrySim.World.Sea
 			_material = new Material(shader) { name = "FerrySim wakes", hideFlags = HideFlags.DontSave };
 			_material.SetVector(TransformId, new Vector4((float)(2.0 / Size), SystemInfo.graphicsUVStartsAtTop ? -1f : 1f, WakeShaderMirror.SeamWidth, 0f));
 			_material.SetVector(WindowId, new Vector4((float)WakeSources.SegmentExtend, (float)WakeSources.SegmentWindowLimit, 0f, 0f));
+			_material.SetVector(EdgeId, new Vector4(WakeShaderMirror.EdgeStart, WakeShaderMirror.EdgeScale, WakeShaderMirror.EdgeEnd, 0f));
 			_material.SetVector(Kelvin0Id, new Vector4(WakeShaderMirror.HalfAngle, WakeShaderMirror.EdgeWidth, WakeShaderMirror.TanOuter, WakeShaderMirror.TransverseShare));
 			_material.SetVector(Kelvin1Id, new Vector4(WakeShaderMirror.AmplitudeCoefficient, WakeShaderMirror.HighFroude, WakeShaderMirror.NearField, WakeShaderMirror.Gravity));
 			_material.SetVector(Kelvin2Id, new Vector4(WakeShaderMirror.SpeedCutoff, WakeShaderMirror.SpeedFull, WakeShaderMirror.AgeLimit, WakeShaderMirror.AgeFadeStart));
 			_material.SetVector(Kelvin3Id, new Vector4(WakeShaderMirror.ShortestWave, WakeShaderMirror.ShortWaveFull, WakeShaderMirror.TanHalf, WakeShaderMirror.EdgeMinimum));
 			_material.SetVector(Foam0Id, new Vector4(WakeShaderMirror.FoamLife, WakeShaderMirror.FoamSpread, WakeShaderMirror.FoamSpeed, WakeShaderMirror.CuspFoamWidth));
-			_material.SetVector(Foam1Id, new Vector4(WakeShaderMirror.CuspFoamHeight, WakeShaderMirror.CuspFoamShare, 0f, 0f));
+			_material.SetVector(Foam1Id, new Vector4(WakeShaderMirror.CuspFoamHeight, WakeShaderMirror.CuspFoamShare, WakeShaderMirror.CuspRounding, WakeShaderMirror.TanCuspRounded));
 			_material.SetVectorArray(PointsId, _sources.PointData);
 			_material.SetVectorArray(AlongId, _sources.AlongData);
 			_material.SetVectorArray(SourceId, _sources.SourceData);

@@ -17,6 +17,40 @@ namespace FerrySim.World.Sea.Tests
 			public bool Moving = true;
 			public double Start;
 			public int Reports = 30;
+
+			/// <summary>Explicit reports in time order; null for the straight line above.</summary>
+			public Report[] Track;
+		}
+
+		/// <summary>One position report: pack time (s), north and east (m), speed over the ground (m/s), course (rad from north).</summary>
+		public readonly struct Report
+		{
+			public Report(double time, double north, double east, double speed, double course)
+			{
+				Time = time;
+				North = north;
+				East = east;
+				Speed = speed;
+				Course = course;
+			}
+
+			public double Time { get; }
+
+			public double North { get; }
+
+			public double East { get; }
+
+			public double Speed { get; }
+
+			public double Course { get; }
+		}
+
+		/// <summary>A moving vessel with the given hull and reports.</summary>
+		public static Vessel Reported(int mmsi, double length, double beam, double draft, IList<Report> reports)
+		{
+			var track = new Report[reports.Count];
+			reports.CopyTo(track, 0);
+			return new Vessel { Mmsi = mmsi, Length = length, Beam = beam, Draft = draft, Track = track, Start = track[0].Time, Reports = track.Length };
 		}
 
 		public static TrafficPack Pack(params Vessel[] vessels)
@@ -35,6 +69,25 @@ namespace FerrySim.World.Sea.Tests
 			for (var i = 0; i < sorted.Count; i++)
 			{
 				var v = sorted[i];
+				if (v.Track != null)
+				{
+					foreach (var report in v.Track)
+					{
+						index.Add(i);
+						segment.Add(0);
+						time.Add(report.Time);
+						north.Add(report.North);
+						east.Add(report.East);
+						sog.Add((float)report.Speed);
+						cog.Add((float)Angles.WrapTwoPi(report.Course));
+						heading.Add((float)Angles.WrapTwoPi(report.Course));
+					}
+
+					list.Add(new TrafficVessel(i, v.Mmsi, "SYNTHETIC", 31, TrafficClass.TugTow, v.Length, v.Beam, v.Draft,
+						v.Track[0].Time, v.Track[v.Track.Length - 1].Time, v.Track.Length, 1, v.Moving, false));
+					continue;
+				}
+
 				for (var k = 0; k < v.Reports; k++)
 				{
 					var t = k * 60.0;

@@ -428,7 +428,7 @@ forces, current, depth, grounding or contact. Calm surfaces take the original re
 without adding even zero excitations. `SeaEnvironment` is unwrapped for ordinary environment
 sampling, preserving the uniform-current fast path.
 
-`WindSea` (`wind-swell/2`, or `wind-swell-wake/2` with traffic wakes) estimates 12 deep-water
+`WindSea` (`wind-swell/2`, or `wind-swell-wake/3` with traffic wakes) estimates 12 deep-water
 cosine components per 600 s epoch, using a 30-minute vector wind mean at fixed knots. SMB/CERC
 fetch-limited height and peak period use the local upwind fetch and a depth cap reserves
 variance for swell. The period estimate is `Tp = 7.54 U/g tanh(0.077 (g F/U²)^0.25)`, with
@@ -588,6 +588,7 @@ The IMO limits are widened where small fast craft differ: at 25 kn the 5 s hard-
   - The bed's slope does not push the boat back down it, the bed does not heave, heel or trim it (beyond the pitch from deceleration), and the soil does not give: the bed is rigid with one friction coefficient.
   - Held hard aground under power, the boat creeps at up to about 1 cm/s, the price of the regularised friction at a 1 ms substep.
 - **Out of scope.** Waves and wakes do not exert planar forces; other vessels, bank or channel effects are not modelled here.
+- **Slow hulls' wakes.** A vessel under about 5 knots (2.7 m/s) makes no wake, and none from 2.7 to 3.5 m/s has full weight: `KelvinWake` carries no wave shorter than three texels of the drawn wake target (`KelvinWake.DrawnTexel`, 1.5625 m, so 4.69 m), at full weight from five (7.81 m), so the wake the boat feels is the one drawn within 5 cm (ADR 0006). A transverse wave is 2πU²/g long. Its soft edge outside the cusp is at least four texels wide, and the systems' weights are rounded over ±10% of the cusp angle, for the same reason.
 - **Cavitation.** No cavitation or ventilation: the open-water curves hold at any blade loading, so thrust breakdown at high loading (full power at low speed, crash stops) is not represented.
 - **Current.**
   - It is sampled along the centreline only: a current that differs across the beam (between the demihulls) has no effect of its own.

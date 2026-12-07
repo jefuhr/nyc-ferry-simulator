@@ -9,7 +9,8 @@ using UnityEngine;
 namespace FerrySim.World.Sea.Tests
 {
 	// Failure modes: the ring losing order on wrap; more than 24 sources; the own ship dropped for traffic or when there is
-	// no traffic; ranking by the wrong score; vessels beyond 1.5 km drawn; tracks drifting from the core's knots; a segment
+	// no traffic; ranking by the wrong score; vessels whose wake cannot reach the target drawn; a slowing vessel's or own
+	// ship's live wake dropped; tracks drifting from the core's knots; a segment
 	// piece missing a texel its source draws (a hole in the wake), or pieces no tighter than one box per source.
 	public class WakeSourcesTests
 	{
@@ -242,6 +243,115 @@ namespace FerrySim.World.Sea.Tests
 			return hits > 0;
 		}
 
+		// Issue 11 review, finding 3: a 42 x 12 x 2 m vessel runs north at 12.5 m/s through (500, 0) at 40 s and stops at
+		// (550, 0) by 48 s. At 50 s it is stopped, but the core still reads +14.5 cm at (450, 0) from the speed it had when it
+		// passed there. The source stays drawn while any of its track can still make a wake, and goes once the wake has aged out.
+		[Test]
+		public void SlowingVessel_KeepsItsLiveWake_UntilItAgesOut()
+		{
+			var reports = new List<WakeTraffic.Report>();
+			for (var t = 0; t <= 40; t += 4) reports.Add(new WakeTraffic.Report(t, 500 - 12.5 * (40 - t), 0, 12.5, 0));
+			reports.Add(new WakeTraffic.Report(48, 550, 0, 0, 0));
+			reports.Add(new WakeTraffic.Report(80, 550, 0, 0, 0));
+			reports.Add(new WakeTraffic.Report(200, 550, 0, 0, 0));
+			var field = new TrafficWakeField(new TrafficReplay(WakeTraffic.Pack(WakeTraffic.Reported(366000001, 42, 12, 2, reports))), 0, -1);
+			const double cameraNorth = 450, cameraEast = 0;
+			var sources = new WakeSources();
+			sources.Configure(field, 26, 8, 1.5);
+			for (var t = 44.0; t <= 50.0; t += 0.5) Update(sources, t, cameraNorth, cameraEast);
+
+			Assert.That(field.Replay.TrySample(0, 50, out var head), Is.True);
+			Assert.That(head.SpeedOverGround, Is.LessThan(KelvinWake.SpeedCutoff), "stopped at 50 s");
+			var core = field.Elevation(cameraNorth, cameraEast, 50);
+			TestContext.WriteLine($"at 50 s: core {core * 100:F2} cm at the camera; sources {sources.Count}");
+			Assert.That(core, Is.GreaterThan(0.1), "the core still has the wake (+14.5 cm in the review)");
+			Assert.That(sources.Count, Is.EqualTo(1), "the source stays while its wake lives");
+			var drawn = new DrawnWake(sources).At(cameraNorth, cameraEast);
+			Assert.That(drawn, Is.EqualTo(core).Within(0.05), "drawn within 5 cm of the core");
+
+			// Until it ages out: whenever the source is gone, the core has no wake left anywhere along the track.
+			var dropped = double.NaN;
+			for (var t = 51.0; t <= 140.0; t += 1.0)
+			{
+				Update(sources, t, cameraNorth, cameraEast);
+				if (sources.Count > 0) continue;
+				if (double.IsNaN(dropped)) dropped = t;
+				for (var north = -20.0; north <= 580.0; north += 4.0)
+					for (var east = -150.0; east <= 150.0; east += 6.0)
+						Assert.That(field.Elevation(north, east, t), Is.Zero, $"core wake at ({north}, {east}) at {t} s after the source was dropped");
+			}
+
+			TestContext.WriteLine($"source dropped at {dropped} s");
+			Assert.That(dropped, Is.LessThanOrEqualTo(120.0), "the wake ages out and the source goes");
+		}
+
+		// A segment where the ship lay still has no wake of its own (as in the core, TrafficWakeField.StillSegment): once the
+		// moving part has aged out, the source goes, even when the frames jump past the age limit at once.
+		[Test]
+		public void OwnShip_StoppedAndAgedOut_InOneJump_HasNoWake()
+		{
+			var sources = new WakeSources();
+			sources.Configure(null, 26, 8, 1.5);
+			sources.Update(600, true, 0, 0, 10, 0, 0, 0, 0);
+			sources.Update(604, true, 40, 0, 10, 0, 0, 0, 0);
+			sources.Update(605, true, 40, 0, 0, 0, 0, 0, 0);
+			Assert.That(sources.Count, Is.EqualTo(1), "stopped: the wake made while moving stays");
+			sources.Update(604 + KelvinWake.AgeLimit + 1, true, 40, 0, 0, 0, 0, 0, 0);
+			Assert.That(sources.Count, Is.Zero, "aged out: only still segments are left");
+		}
+
+		// The own ship's wake, like a traffic vessel's, stays after it slows below the cut-off until it ages out.
+		[Test]
+		public void OwnShip_SlowingBelowTheCutoff_KeepsItsWakeUntilItAgesOut()
+		{
+			var sources = new WakeSources();
+			sources.Configure(null, 42, 12, 2);
+			for (var i = 0; i <= 200; i++) OwnUpdate(sources, i * 0.25);
+			Assert.That(sources.Count, Is.EqualTo(1), "still drawn at 50 s, stopped");
+			Assert.That(sources.VesselAt(0), Is.EqualTo(WakeSources.OwnShip));
+			var height = 0.0;
+			for (var north = 300.0; north <= 540.0; north += 1.0)
+				for (var east = -30.0; east <= 30.0; east += 1.0)
+					height = Math.Max(height, Math.Abs(WakeShaderMirror.Sample(sources, (float)(north - sources.CenterNorth), (float)(east - sources.CenterEast)).x));
+			Assert.That(height, Is.GreaterThan(0.05), "the wake made at speed is still drawn");
+
+			for (var i = 201; i <= 560; i++) OwnUpdate(sources, i * 0.25);
+			Assert.That(sources.Count, Is.Zero, "aged out by 140 s");
+
+			var slow = new WakeSources();
+			slow.Configure(null, 42, 12, 2);
+			for (var i = 0; i <= 200; i++) slow.Update(i * 0.25, true, i * 0.25, 0, 1.0, 450, 0, 450, 0);
+			Assert.That(slow.Count, Is.Zero, "an own ship that never reached the cut-off draws nothing");
+		}
+
+		// North 12.5 m/s for 40 s, stopping at 550 m by 48 s; the camera at (450, 0).
+		private static void OwnUpdate(WakeSources sources, double t)
+		{
+			double north, speed;
+			if (t <= 40)
+			{
+				north = 12.5 * t;
+				speed = 12.5;
+			}
+			else if (t <= 48)
+			{
+				var s = t - 40;
+				north = 500 + 12.5 * s - 0.78125 * s * s;
+				speed = 12.5 - 1.5625 * s;
+			}
+			else
+			{
+				north = 550;
+				speed = 0;
+			}
+
+			sources.Update(t, true, north, 0, speed, 450, 0, 450, 0);
+		}
+
+		private static void Update(WakeSources sources, double t, double cameraNorth, double cameraEast) =>
+			sources.Update(t, false, 0, 0, 0, cameraNorth, cameraEast, Math.Round(cameraNorth / WakeRenderer.Texel) * WakeRenderer.Texel,
+				Math.Round(cameraEast / WakeRenderer.Texel) * WakeRenderer.Texel);
+
 		[Test]
 		public void Track_RingWrapsNewestFirst()
 		{
@@ -272,8 +382,9 @@ namespace FerrySim.World.Sea.Tests
 			var vessels = new List<WakeTraffic.Vessel>();
 			for (var i = 0; i < 60; i++)
 			{
-				// Spread over 0 to 2 km from the camera at the origin, mixed speed and size.
-				var distance = 100 + i * 31.0;
+				// Spread over 0.1 to 1 km from the camera at the origin, mixed speed and size: 45 of them have wakes reaching the
+				// target, so the ranking chooses (sources are chosen by whether their wakes reach it, no longer by a range).
+				var distance = 100 + i * 15.0;
 				var bearing = i * 0.7;
 				vessels.Add(WakeTraffic.Through(366000000 + i, distance * Math.Cos(bearing), distance * Math.Sin(bearing), 3 + i % 7, i * 0.3, length: 15 + (i * 37) % 90));
 			}
@@ -294,7 +405,7 @@ namespace FerrySim.World.Sea.Tests
 			{
 				if (!field.MakesWake(v) || !field.Replay.TrySample(v, field.PackTime(t + 4), out var s)) continue;
 				var d = Math.Sqrt(s.North * s.North + s.East * s.East);
-				if (d > WakeSources.Range || s.SpeedOverGround < KelvinWake.SpeedCutoff) continue;
+				if (!ReachesTheTarget(field, v, t + 4) || s.SpeedOverGround < KelvinWake.SpeedCutoff) continue;
 				scores.Add((s.SpeedOverGround * field.Length(v) / Math.Max(d, 1.0), v));
 			}
 
@@ -306,9 +417,30 @@ namespace FerrySim.World.Sea.Tests
 			Assert.That(actual, Is.EquivalentTo(expected));
 			for (var slot = 1; slot < sources.Count; slot++)
 			{
-				field.Replay.TrySample(sources.VesselAt(slot), field.PackTime(t + 4), out var s);
-				Assert.That(Math.Sqrt(s.North * s.North + s.East * s.East), Is.LessThanOrEqualTo(WakeSources.Range));
+				Assert.That(ReachesTheTarget(field, sources.VesselAt(slot), t + 4), Is.True);
 			}
+		}
+
+		// Whether a straight, steady vessel's wake can reach the target around the origin: its track's box, widened by the widest
+		// its wedge, the seam and the stern foam reach (as BoxOf), meets the target square.
+		private static bool ReachesTheTarget(TrafficWakeField field, int vessel, double time)
+		{
+			var points = new WakePoint[TrafficWakeField.TrackPoints];
+			var count = field.Track(vessel, time, points);
+			if (count < 2) return false;
+			double south = double.PositiveInfinity, north = double.NegativeInfinity, west = double.PositiveInfinity, east = double.NegativeInfinity;
+			for (var i = 0; i < count; i++)
+			{
+				south = Math.Min(south, points[i].North);
+				north = Math.Max(north, points[i].North);
+				west = Math.Min(west, points[i].East);
+				east = Math.Max(east, points[i].East);
+			}
+
+			var margin = (points[count - 1].Along + TrafficWakeField.SeamWidth) * KelvinWake.TanOuter + KelvinWake.EdgeMinimum + TrafficWakeField.SeamWidth +
+				0.5 * field.Replay.Pack.Vessels[vessel].Hull.Beam + 2.0;
+			var half = 0.5 * WakeRenderer.Size;
+			return north + margin >= -half && south - margin <= half && east + margin >= -half && west - margin <= half;
 		}
 
 		[Test]

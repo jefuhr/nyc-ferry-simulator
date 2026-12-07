@@ -31,6 +31,10 @@ namespace FerrySim.World.Sea
 		public const float AgeFadeStart = (float)KelvinWake.AgeFadeStart;
 		public const float ShortestWave = (float)KelvinWake.ShortestWave;
 		public const float ShortWaveFull = (float)KelvinWake.ShortWaveFull;
+		public const float CuspRounding = (float)KelvinWake.CuspRounding;
+
+		/// <summary>Tangent of the angle off the track where the cusp's rounding ends: from it on the cusp share is 1.</summary>
+		public static readonly float TanCuspRounded = (float)Math.Tan((1.0 + KelvinWake.CuspRounding) * KelvinWake.HalfAngle);
 		public const float Gravity = (float)PhysicalConstants.Gravity;
 		public const float SeamWidth = (float)TrafficWakeField.SeamWidth;
 
@@ -57,6 +61,21 @@ namespace FerrySim.World.Sea
 		public const float CuspFoamShare = 0.6f;
 
 		private const float TwoPi = 6.28318530718f;
+
+		/// <summary>Chebyshev distance from the target centre where the wake starts to fade toward the edge, m (<see cref="WakeRenderer.EdgeFadeStart"/>).</summary>
+		public const float EdgeStart = (float)WakeRenderer.EdgeFadeStart;
+
+		/// <summary>Where it has faded to zero, m (<see cref="WakeRenderer.EdgeFadeEnd"/>).</summary>
+		public const float EdgeEnd = (float)WakeRenderer.EdgeFadeEnd;
+
+		/// <summary>One over the fade's width, 1/m.</summary>
+		public const float EdgeScale = (float)(1.0 / (WakeRenderer.EdgeFadeEnd - WakeRenderer.EdgeFadeStart));
+
+		/// <summary>
+		/// The fade toward the target's edge at a point relative to its centre: 1 within <see cref="EdgeStart"/> (Chebyshev),
+		/// smoothly to 0 at <see cref="EdgeEnd"/>. The shader scales each source's height and foam by it.
+		/// </summary>
+		public static float EdgeFade(float north, float east) => 1f - Smooth((Mathf.Max(Mathf.Abs(north), Mathf.Abs(east)) - EdgeStart) * EdgeScale);
 
 		/// <summary>Height (m, x) and foam (0..1, y) at a point relative to the target centre: every source summed, as the target holds.</summary>
 		public static Vector2 Sample(WakeSources sources, float north, float east)
@@ -100,6 +119,11 @@ namespace FerrySim.World.Sea
 			var nearestFoot = 0f;
 			for (var j = lo; j < end; j++)
 			{
+				if (alongs[first + j].z != 0f)
+				{
+					continue;
+				}
+
 				var d2 = Segment(points, alongs, first + j, north, east, out var foot, out _);
 				if (d2 < nearest2)
 				{
@@ -126,6 +150,11 @@ namespace FerrySim.World.Sea
 			var most = 0f;
 			for (var j = lo; j < end; j++)
 			{
+				if (alongs[first + j].z != 0f)
+				{
+					continue;
+				}
+
 				var d2 = Segment(points, alongs, first + j, north, east, out var foot, out var past);
 				if (!(d2 < reach2) || !(past < SeamWidth))
 				{
@@ -232,15 +261,55 @@ namespace FerrySim.World.Sea
 			var offset = Mathf.Sqrt((north - fn) * (north - fn) + (east - fe) * (east - fe));
 			var age = p.z + s * (q.z - p.z);
 			var speed = p.w + s * (q.w - p.w);
-			var along = alongs[i].x + s * (alongs[i + 1].x - alongs[i].x);
-			var height = Height(along, offset, age, speed, source.y, source.z);
+			var length = alongs[i + 1].x - alongs[i].x;
+			var along = alongs[i].x + s * length;
+			var path = alongs[i].y + Path(p.w, q.w, length, s);
+			var height = Height(along, offset, age, speed, source.y, source.z, path);
 			return new Vector2(height, Foam(along, offset, age, speed, source.y, source.w, height));
 		}
 
 		private static float Fade(float u) => u <= 0f ? 1f : u >= 1f ? 0f : 1f - u * u * (3f - 2f * u);
 
-		/// <summary><see cref="KelvinWake.Elevation"/> in single precision, as the shader computes it.</summary>
-		public static float Height(float along, float offset, float age, float speed, float length, float size)
+		/// <summary><see cref="KelvinWake.Elevation(double, double, double, double, double, double)"/> (a steady track) in single precision.</summary>
+		public static float Height(float along, float offset, float age, float speed, float length, float size) =>
+			Height(along, offset, age, speed, length, size, Gravity / (speed * speed) * along);
+
+		/// <summary><see cref="KelvinWake.Path"/> in single precision, as the shader computes it.</summary>
+		public static float Path(float speed0, float speed1, float length, float s)
+		{
+			if (s == 0f || !(length > 0f))
+			{
+				return 0f;
+			}
+
+			var low = s < 0f ? s : 0f;
+			var high = s < 0f ? 0f : s;
+			var slope = speed1 - speed0;
+			var crossing = slope != 0f ? (SpeedCutoff - speed0) / slope : float.NaN;
+			var integral = crossing > low && crossing < high
+				? PathPiece(speed0, slope, low, crossing) + PathPiece(speed0, slope, crossing, high)
+				: PathPiece(speed0, slope, low, high);
+			return (s < 0f ? -integral : integral) * Gravity * length;
+		}
+
+		private static float PathPiece(float a, float b, float low, float high)
+		{
+			var w0 = a + b * low;
+			var w1 = a + b * high;
+			return w0 + w1 >= 2f * SpeedCutoff ? (high - low) / (w0 * w1) : (high - low) / (SpeedCutoff * SpeedCutoff);
+		}
+
+		/// <summary><see cref="KelvinWake.CuspShare"/> in single precision.</summary>
+		public static float CuspShare(float u)
+		{
+			if (u <= 1f - CuspRounding) return u;
+			if (u >= 1f + CuspRounding) return 1f;
+			var d = u - (1f - CuspRounding);
+			return u - d * d / (4f * CuspRounding);
+		}
+
+		/// <summary><see cref="KelvinWake.Elevation(double, double, double, double, double, double, double)"/> in single precision, as the shader computes it.</summary>
+		public static float Height(float along, float offset, float age, float speed, float length, float size, float path)
 		{
 			if (!(speed >= SpeedCutoff) || !(age < AgeLimit) || !(along > 0f) || !(offset >= 0f) || !(length > 0f) || !(size > 0f))
 			{
@@ -256,16 +325,17 @@ namespace FerrySim.World.Sea
 
 			var edge = offset <= inner ? 1f : 1f - Smooth((offset - inner) / width);
 			var tan = offset / along;
-			var c = tan < TanHalf ? Mathf.Atan(tan) / HalfAngle : 1f;
+			var c = tan >= TanCuspRounded ? 1f : CuspShare(Mathf.Atan(tan) / HalfAngle);
 			var tanCusp = Mathf.Min(tan, TanHalf);
 			var k0 = Gravity / (speed * speed);
+			var kWave = Mathf.Max(k0, path / along);
 			var discriminant = 1f - 8f * tanCusp * tanCusp;
 			var root = discriminant > 0f ? Mathf.Sqrt(discriminant) : 0f;
 
 			var tT = 2f * tanCusp / (1f + root);
 			var sumT = 1f + tT * tT;
-			var phaseT = k0 * along * Mathf.Sqrt(sumT) * (1f - tT * tan);
-			var weightT = TransverseShare * (1f - 0.5f * c * c) * ShortWave(TwoPi / (k0 * sumT));
+			var phaseT = path * Mathf.Sqrt(sumT) * (1f - tT * tan);
+			var weightT = TransverseShare * (1f - 0.5f * c * c) * ShortWave(TwoPi / (kWave * sumT));
 			var sum = weightT * Cos(phaseT);
 
 			var c2 = c * c;
@@ -274,10 +344,10 @@ namespace FerrySim.World.Sea
 			{
 				var tD = (1f + root) / (4f * tanCusp);
 				var sumD = 1f + tD * tD;
-				var waveD = TwoPi / (k0 * sumD);
+				var waveD = TwoPi / (kWave * sumD);
 				if (waveD > ShortestWave)
 				{
-					var phaseD = k0 * along * Mathf.Sqrt(sumD) * (1f - tD * tan);
+					var phaseD = path * Mathf.Sqrt(sumD) * (1f - tD * tan);
 					sum += weightD * ShortWave(waveD) * Cos(phaseD);
 				}
 			}
@@ -294,7 +364,7 @@ namespace FerrySim.World.Sea
 		/// </summary>
 		public static float Foam(float along, float offset, float age, float speed, float length, float beam, float height)
 		{
-			if (!(speed >= SpeedCutoff) || !(age < AgeLimit) || !(along > 0f) || !(length > 0f))
+			if (!(speed >= SpeedCutoff) || !(age < FoamLife) || !(along > 0f) || !(length > 0f))
 			{
 				return 0f;
 			}

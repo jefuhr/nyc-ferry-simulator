@@ -7,13 +7,14 @@ namespace FerrySim.Core.Sea
 	/// <summary>One point of a vessel's recent track, as the wake field uses it.</summary>
 	public readonly struct WakePoint
 	{
-		public WakePoint(double north, double east, double age, double speed, double along)
+		public WakePoint(double north, double east, double age, double speed, double along, double path)
 		{
 			North = north;
 			East = east;
 			Age = age;
 			Speed = speed;
 			Along = along;
+			Path = path;
 		}
 
 		public double North { get; }
@@ -28,6 +29,9 @@ namespace FerrySim.Core.Sea
 
 		/// <summary>Distance from the vessel's present position back along the track's chords to here, m.</summary>
 		public double Along { get; }
+
+		/// <summary>The transverse phase built up along the track's chords from the vessel to here, rad (<see cref="KelvinWake.Path"/> summed).</summary>
+		public double Path { get; }
 	}
 
 	/// <summary>
@@ -65,9 +69,16 @@ namespace FerrySim.Core.Sea
 		/// <summary>
 		/// How much farther than the nearest a track segment may be, and how far past its ends its foot may lie, and still share in
 		/// the wake at a point, m. Estimate: wide enough that the blend across a knot's bisector spans a few of the drawn wake's
-		/// 1.2 m texels.
+		/// texels.
 		/// </summary>
 		public const double SeamWidth = 4.0;
+
+		/// <summary>
+		/// Track segments shorter than this, m, are where the vessel lay still: they carry no track, so they take no share of the
+		/// wake (whether they are of no length or, as interpolated reports give, of a fraction of a micrometre, which single
+		/// precision cannot tell apart). Unity's drawing takes the same decision from this field's double-precision lengths.
+		/// </summary>
+		public const double StillSegment = 0.001;
 
 		/// <summary>Age at which a wake has gone, s.</summary>
 		public const double AgeLimit = KelvinWake.AgeLimit;
@@ -133,6 +144,7 @@ namespace FerrySim.Core.Sea
 		private readonly double[] _age;
 		private readonly double[] _speed;
 		private readonly double[] _along;
+		private readonly double[] _path;
 		private readonly double[] _segmentFoot = new double[KnotCount];
 		private readonly double[] _segmentPast = new double[KnotCount];
 		private readonly double[] _segmentDistance2 = new double[KnotCount];
@@ -188,6 +200,7 @@ namespace FerrySim.Core.Sea
 			_age = new double[count * TrackPoints];
 			_speed = new double[count * TrackPoints];
 			_along = new double[count * TrackPoints];
+			_path = new double[count * TrackPoints];
 			var any = false;
 			for (var v = 0; v < count; v++)
 			{
@@ -237,6 +250,12 @@ namespace FerrySim.Core.Sea
 
 		/// <summary>The vessel's <see cref="KelvinWake.SizeScale"/>, m.</summary>
 		public double SizeScale(int vessel) => _size[vessel];
+
+		/// <summary>
+		/// A bound on the speed over the ground of a vessel that can make a wake (<see cref="MakesWake"/>), anywhere in the replay,
+		/// m/s: within a span of time it moves no farther than this times the span. Zero for any other vessel.
+		/// </summary>
+		public double SpeedBound(int vessel) => MakesWake(vessel) ? _speedBound[vessel] : 0.0;
 
 		/// <summary>
 		/// Vessels the last <see cref="Elevation"/> or <see cref="SampleHull"/> looked at: those whose wake may reach the point by
@@ -345,7 +364,7 @@ namespace FerrySim.Core.Sea
 			}
 
 			var window = KnotTime(packTime);
-			destination[0] = new WakePoint(head.North, head.East, 0.0, head.SpeedOverGround, 0.0);
+			destination[0] = new WakePoint(head.North, head.East, 0.0, head.SpeedOverGround, 0.0, 0.0);
 			var count = 1;
 			var chord = 0.0;
 			var arc = 0.0;
@@ -369,7 +388,10 @@ namespace FerrySim.Core.Sea
 
 				lastNorth = knot.North;
 				lastEast = knot.East;
-				destination[count++] = new WakePoint(knot.North, knot.East, packTime - knotTime, knot.SpeedOverGround, chord + arc);
+				var previous = destination[count - 1];
+				var along = chord + arc;
+				destination[count++] = new WakePoint(knot.North, knot.East, packTime - knotTime, knot.SpeedOverGround, along,
+					previous.Path + KelvinWake.Path(previous.Speed, knot.SpeedOverGround, along - previous.Along, 1.0));
 			}
 
 			return count;
@@ -697,6 +719,7 @@ namespace FerrySim.Core.Sea
 			_age[b] = 0.0;
 			_speed[b] = head.SpeedOverGround;
 			_along[b] = 0.0;
+			_path[b] = 0.0;
 			var chord = Distance(head.North, head.East, _knotNorth[first], _knotEast[first]);
 			var n = _knots[v];
 			for (var j = 0; j < n; j++)
@@ -707,6 +730,7 @@ namespace FerrySim.Core.Sea
 				_age[b + j + 1] = packTime - (window - j * KnotSeconds);
 				_speed[b + j + 1] = _knotSpeed[i];
 				_along[b + j + 1] = chord + _knotAlong[i];
+				_path[b + j + 1] = _path[b + j] + KelvinWake.Path(_speed[b + j], _speed[b + j + 1], _along[b + j + 1] - _along[b + j], 1.0);
 			}
 
 			_polylinePoints[v] = points = n + 1;
@@ -735,6 +759,13 @@ namespace FerrySim.Core.Sea
 				var re = east - _east[b + j];
 				var length2 = dn * dn + de * de;
 				var length = _along[b + j + 1] - _along[b + j];
+				if (!(length >= StillSegment))
+				{
+					_segmentDistance2[j] = double.PositiveInfinity;
+					_segmentPast[j] = double.PositiveInfinity;
+					continue;
+				}
+
 				var s = length2 > 0 ? (rn * dn + re * de) / length2 : 0.0;
 				var clamped = s < 0.0 ? 0.0 : s > 1.0 ? 1.0 : s;
 				var qn = rn - clamped * dn;
@@ -844,8 +875,10 @@ namespace FerrySim.Core.Sea
 			var fn = _north[b + j] + s * (_north[b + j + 1] - _north[b + j]);
 			var fe = _east[b + j] + s * (_east[b + j + 1] - _east[b + j]);
 			var offset = Math.Sqrt((north - fn) * (north - fn) + (east - fe) * (east - fe));
-			return KelvinWake.Elevation(_along[b + j] + s * (_along[b + j + 1] - _along[b + j]), offset, age,
-				_speed[b + j] + s * (_speed[b + j + 1] - _speed[b + j]), _length[v], _size[v]);
+			var length = _along[b + j + 1] - _along[b + j];
+			return KelvinWake.Elevation(_along[b + j] + s * length, offset, age,
+				_speed[b + j] + s * (_speed[b + j + 1] - _speed[b + j]), _length[v], _size[v],
+				_path[b + j] + KelvinWake.Path(_speed[b + j], _speed[b + j + 1], length, s));
 		}
 
 		/// <summary>1 at 0, 0 from 1 on, smooth between.</summary>

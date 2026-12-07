@@ -411,7 +411,7 @@ namespace FerrySim.Sim.Tests
 			Assert.That(_runner.RunEnvironment.ObserverWakeField, Is.Null, "without a sea pack, even traffic wakes are calm");
 			var digest = WriteSea();
 			var waves = Record();
-			Assert.That(waves.SeaModel, Is.EqualTo("wind-swell-wake/2"));
+			Assert.That(waves.SeaModel, Is.EqualTo("wind-swell-wake/3"));
 			Assert.That(waves.SeaDigest, Is.EqualTo(digest));
 			Assert.That(waves.TrafficRemovedMmsi, Is.EqualTo(366100000));
 			var field = _runner.RunEnvironment.ObserverWakeField;

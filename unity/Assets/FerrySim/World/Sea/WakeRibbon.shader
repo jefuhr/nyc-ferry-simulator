@@ -1,7 +1,8 @@
 // Draws wakes into the camera-centred wake target (WakeRenderer): pieces hugging each source's wedge (WakeSources.Pieces),
 // additive, red = wake height (m), green = foam (0..1). Each source draws at its own depth with ZTest NotEqual and ZWrite On,
 // so where its pieces overlap a texel is shaded and added once, whichever way the platform's depth runs. Each fragment blends
-// the core's Kelvin pattern (KelvinWake) from the segments of its source's track near it, as TrafficWakeField does.
+// the core's Kelvin pattern (KelvinWake) from the segments of its source's track near it, as TrafficWakeField does, faded to
+// zero just inside the target's edge (WakeRenderer.EdgeFadeStart to EdgeFadeEnd).
 // WakeShaderMirror is this shader on the CPU, operation for operation, up to the foam's breakup by the ripple noise (the last
 // step, GPU only); change both together. The constants come from the core through _WakeKelvin* and _WakeFoam*, set by
 // WakeRenderer.
@@ -29,16 +30,17 @@ Shader "Hidden/FerrySim/WakeRibbon"
 			#define WAKE_TWO_PI 6.28318530718
 
 			float4 _WakePoints[WAKE_SOURCES * WAKE_POINTS];   // north, east relative to the target centre (m), age (s), speed (m/s)
-			float4 _WakeAlong[WAKE_SOURCES * WAKE_POINTS];    // x: distance astern along the track (m)
+			float4 _WakeAlong[WAKE_SOURCES * WAKE_POINTS];    // x: distance astern along the track (m), y: path, the phase built up along it (rad), z: 1 if the segment to the next point is still
 			float4 _WakeSource[WAKE_SOURCES];                 // point count, length (m), size scale (m), beam (m)
 			float4 _WakeTransform;                            // x: 1 / half size (1/m), y: clip-space y sign, z: seam width (m)
 			float4 _WakeWindow;                               // rectangle pieces' reach past their segment's ends, window limit (m)
+			float4 _WakeEdge;                                 // edge fade: start (m), 1 / width (1/m), end (m), Chebyshev from the centre
 			float4 _WakeKelvin0;                              // half angle, edge width (rad), tan of the outer edge, transverse share
 			float4 _WakeKelvin1;                              // amplitude coefficient, high Froude, near field, gravity
 			float4 _WakeKelvin2;                              // speed cut-off, full speed (m/s), age limit, age fade start (s)
 			float4 _WakeKelvin3;                              // shortest wave, short wave full (m), tan of the half angle, narrowest edge (m)
 			float4 _WakeFoam0;                                // foam life (s), spread, full-foam speed (m/s), cusp foam width (rad)
-			float4 _WakeFoam1;                                // cusp crest height (m), cusp foam share
+			float4 _WakeFoam1;                                // cusp crest height (m), cusp foam share, cusp rounding (share of the half angle), tan where the rounding ends
 			float4 _WakeNoiseOrigin;                          // target centre east, north modulo the noise period (m); 1 / large tile, 1 / small tile (1/m)
 			Texture2D _WakeNoise;                             // the water's ripple normal map: tangent x, y in r, g
 			SamplerState sampler_linear_repeat;
@@ -150,7 +152,41 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				return _WakeKelvin1.x * size * froude * sqrt(froude) / (1.0 + high * high);
 			}
 
-			float WakeHeight(float along, float offset, float age, float speed, float length, float size)
+			// The phase built up from a segment's start to the fraction s of it, the speed running linearly from speed0 to speed1 and
+			// held at no less than the cut-off (KelvinWake.Path).
+			float WakePathPiece(float a, float b, float low, float high)
+			{
+				float w0 = a + b * low;
+				float w1 = a + b * high;
+				return w0 + w1 >= 2.0 * _WakeKelvin2.x ? (high - low) / (w0 * w1) : (high - low) / (_WakeKelvin2.x * _WakeKelvin2.x);
+			}
+
+			float WakePath(float speed0, float speed1, float length, float s)
+			{
+				if (s == 0.0 || !(length > 0.0))
+				{
+					return 0.0;
+				}
+
+				float low = s < 0.0 ? s : 0.0;
+				float high = s < 0.0 ? 0.0 : s;
+				float slope = speed1 - speed0;
+				float crossing = slope != 0.0 ? (_WakeKelvin2.x - speed0) / slope : -1.0e30;
+				float integral = crossing > low && crossing < high
+					? WakePathPiece(speed0, slope, low, crossing) + WakePathPiece(speed0, slope, crossing, high)
+					: WakePathPiece(speed0, slope, low, high);
+				return (s < 0.0 ? -integral : integral) * _WakeKelvin1.w * length;
+			}
+
+			float WakeCuspShare(float u)
+			{
+				float r = _WakeFoam1.z;
+				float d = u - (1.0 - r);
+				return u <= 1.0 - r ? u : u >= 1.0 + r ? 1.0 : u - d * d / (4.0 * r);
+			}
+
+			// angle: atan(offset / along) where that is below the rounded cusp's end (_WakeFoam1.w), else anything at or beyond it.
+			float WakeHeight(float along, float offset, float age, float speed, float length, float size, float path, float angle)
 			{
 				if (!(speed >= _WakeKelvin2.x) || !(age < _WakeKelvin2.z) || !(along > 0.0) || !(offset >= 0.0) || !(length > 0.0) || !(size > 0.0))
 				{
@@ -166,16 +202,18 @@ Shader "Hidden/FerrySim/WakeRibbon"
 
 				float edge = offset <= inner ? 1.0 : 1.0 - WakeSmooth((offset - inner) / width);
 				float tanPhi = offset / along;
-				float c = tanPhi < _WakeKelvin3.z ? atan(tanPhi) / _WakeKelvin0.x : 1.0;
+				// Past the rounded cusp the share is 1, with no arctangent to work out.
+				float c = tanPhi >= _WakeFoam1.w ? 1.0 : WakeCuspShare(angle / _WakeKelvin0.x);
 				float tanCusp = min(tanPhi, _WakeKelvin3.z);
 				float k0 = _WakeKelvin1.w / (speed * speed);
+				float kWave = max(k0, path / along);
 				float discriminant = 1.0 - 8.0 * tanCusp * tanCusp;
 				float root = discriminant > 0.0 ? sqrt(discriminant) : 0.0;
 
 				float tT = 2.0 * tanCusp / (1.0 + root);
 				float sumT = 1.0 + tT * tT;
-				float phaseT = k0 * along * sqrt(sumT) * (1.0 - tT * tanPhi);
-				float weightT = _WakeKelvin0.w * (1.0 - 0.5 * c * c) * WakeShortWave(WAKE_TWO_PI / (k0 * sumT));
+				float phaseT = path * sqrt(sumT) * (1.0 - tT * tanPhi);
+				float weightT = _WakeKelvin0.w * (1.0 - 0.5 * c * c) * WakeShortWave(WAKE_TWO_PI / (kWave * sumT));
 				float sum = weightT * WakeCos(phaseT);
 
 				float c2 = c * c;
@@ -184,10 +222,10 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				{
 					float tD = (1.0 + root) / (4.0 * tanCusp);
 					float sumD = 1.0 + tD * tD;
-					float waveD = WAKE_TWO_PI / (k0 * sumD);
+					float waveD = WAKE_TWO_PI / (kWave * sumD);
 					if (waveD > _WakeKelvin3.x)
 					{
-						float phaseD = k0 * along * sqrt(sumD) * (1.0 - tD * tanPhi);
+						float phaseD = path * sqrt(sumD) * (1.0 - tD * tanPhi);
 						sum += weightD * WakeShortWave(waveD) * WakeCos(phaseD);
 					}
 				}
@@ -200,17 +238,18 @@ Shader "Hidden/FerrySim/WakeRibbon"
 
 			// The turbulent band behind the stern, widening and thinning astern, and foam on the wave crests along the cusp lines;
 			// all fading with age.
-			float WakeFoam(float along, float offset, float age, float speed, float length, float beam, float height)
+			// angle as for WakeHeight: beyond the rounded cusp's end the cusp foam (narrower than the rounding) is zero anyway.
+			float WakeFoam(float along, float offset, float age, float speed, float length, float beam, float height, float angle)
 			{
-				if (!(speed >= _WakeKelvin2.x) || !(age < _WakeKelvin2.z) || !(along > 0.0) || !(length > 0.0))
+				// No foam from its life on (as the life fade gives), with nothing more to work out.
+				if (!(speed >= _WakeKelvin2.x) || !(age < _WakeFoam0.x) || !(along > 0.0) || !(length > 0.0))
 				{
 					return 0.0;
 				}
 
 				float life = WakeSpeedFade(speed) * (1.0 - WakeSmooth(age / _WakeFoam0.x));
 				float width = 0.5 * beam + _WakeFoam0.y * along;
-				float band = (1.0 - WakeSmooth(offset / width)) * sqrt(0.5 * beam / width) * saturate(speed / _WakeFoam0.z);
-				float angle = atan(offset / along);
+				float band = offset < width ? (1.0 - WakeSmooth(offset / width)) * sqrt(0.5 * beam / width) * saturate(speed / _WakeFoam0.z) : 0.0;
 				float cusp = saturate(1.0 - abs(angle - _WakeKelvin0.x) / _WakeFoam0.w);
 				float crest = saturate(height / _WakeFoam1.x);
 				return life * max(band, _WakeFoam1.y * cusp * crest);
@@ -227,6 +266,7 @@ Shader "Hidden/FerrySim/WakeRibbon"
 			}
 
 			// Squared distance to segment i, its line's foot (fraction, unclamped) and how far past the segment's ends the foot lies, m.
+			// A segment where the vessel lay still (_WakeAlong.z, decided on the CPU in double) is out of reach.
 			float WakeSegment(int i, float north, float east, out float foot, out float past)
 			{
 				float4 a = _WakePoints[i];
@@ -241,6 +281,12 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				past = (foot < 0.0 ? -foot : foot > 1.0 ? foot - 1.0 : 0.0) * (_WakeAlong[i + 1].x - _WakeAlong[i].x);
 				float qn = rn - s * dn;
 				float qe = re - s * de;
+				if (_WakeAlong[i].z != 0.0)
+				{
+					past = 3.402823e38;
+					return 3.402823e38;
+				}
+
 				return qn * qn + qe * qe;
 			}
 
@@ -255,9 +301,14 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				float offset = sqrt((north - fn) * (north - fn) + (east - fe) * (east - fe));
 				float age = p.z + s * (q.z - p.z);
 				float speed = p.w + s * (q.w - p.w);
-				float along = _WakeAlong[i].x + s * (_WakeAlong[i + 1].x - _WakeAlong[i].x);
-				float height = WakeHeight(along, offset, age, speed, source.y, source.z);
-				return float2(height, WakeFoam(along, offset, age, speed, source.y, source.w, height));
+				float segment = _WakeAlong[i + 1].x - _WakeAlong[i].x;
+				float along = _WakeAlong[i].x + s * segment;
+				float path = _WakeAlong[i].y + WakePath(p.w, q.w, segment, s);
+				// One arctangent for both, and none past the rounded cusp (where neither needs it).
+				float tanPhi = along > 0.0 ? offset / along : 0.0;
+				float angle = tanPhi < _WakeFoam1.w ? atan(tanPhi) : 1.0e9;
+				float height = WakeHeight(along, offset, age, speed, source.y, source.z, path, angle);
+				return float2(height, WakeFoam(along, offset, age, speed, source.y, source.w, height, angle));
 			}
 
 			float WakeFade(float u)
@@ -292,6 +343,13 @@ Shader "Hidden/FerrySim/WakeRibbon"
 					return float4(0.0, 0.0, 0.0, 0.0);
 				}
 
+				// Nothing from the edge fade's end out (the edge texels stay zero for the water's clamped reads).
+				float chebyshev = max(abs(input.rel.x), abs(input.rel.y));
+				if (chebyshev >= _WakeEdge.z)
+				{
+					return float4(0.0, 0.0, 0.0, 0.0);
+				}
+
 				int first = slot * WAKE_POINTS;
 				int lo = (int)(input.window.x + 0.5);
 				int hi = min((int)(input.window.y + 0.5), count - 2);
@@ -318,7 +376,8 @@ Shader "Hidden/FerrySim/WakeRibbon"
 					float s = saturate(foot);
 					float qn = rn - s * dn;
 					float qe = re - s * de;
-					float d2 = qn * qn + qe * qe;
+					// A segment where the vessel lay still takes no share (as WakeSegment).
+					float d2 = _WakeAlong[first + j].z != 0.0 ? 3.402823e38 : qn * qn + qe * qe;
 					if (d2 < nearest2)
 					{
 						nearest2 = d2;
@@ -394,7 +453,9 @@ Shader "Hidden/FerrySim/WakeRibbon"
 				}
 
 				sum /= weights;
-				return float4(sum.x, WakeBreakup(sum.y, north, east), 0.0, 0.0);
+				float fade = 1.0 - WakeSmooth((chebyshev - _WakeEdge.x) * _WakeEdge.y);
+				// The breakup's noise is sampled only where there is foam to break up.
+				return float4(sum.x * fade, sum.y > 0.0 ? WakeBreakup(sum.y, north, east) * fade : 0.0, 0.0, 0.0);
 			}
 			ENDHLSL
 		}

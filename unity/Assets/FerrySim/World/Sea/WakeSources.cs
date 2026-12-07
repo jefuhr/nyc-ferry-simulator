@@ -1,13 +1,18 @@
 using System;
 using FerrySim.Core.Sea;
+using FerrySim.Core.Traffic;
 using UnityEngine;
 
 namespace FerrySim.World.Sea
 {
 	/// <summary>
-	/// The wakes to draw in one frame and their tracks, packed for <c>FerrySim/WakeRibbon</c>. Slot 0 is the own ship whenever
-	/// it moves at or above <see cref="KelvinWake.SpeedCutoff"/>, with or without traffic; the rest are the traffic vessels
-	/// within <see cref="Range"/> of the camera, ranked by speed × length / distance, at most <see cref="MaxSources"/> in all.
+	/// The wakes to draw in one frame and their tracks, packed for <c>FerrySim/WakeRibbon</c>. A source is drawn while some part
+	/// of its track can still make a wake, as <see cref="TrafficWakeField"/> reads it: a segment with a foot on its line (within
+	/// the seam width of its ends) younger than <see cref="KelvinWake.AgeLimit"/> and at least as fast as
+	/// <see cref="KelvinWake.SpeedCutoff"/>, the speed the vessel had when it passed there. So a vessel that slows or stops keeps
+	/// the wake it made until that ages out. Slot 0 is the own ship whenever its track is live, with or without traffic; the rest
+	/// are the traffic vessels whose live track's wake can reach the target square around the camera, ranked by their fastest
+	/// live speed × length / distance, at most <see cref="MaxSources"/> in all.
 	/// <para>
 	/// A traffic track is the same polyline <see cref="TrafficWakeField"/> uses (its present position, then the replay at the
 	/// knots, newest first, until the first absence), kept in a <see cref="WakeTrack"/> ring per slot: a ring that stays with
@@ -16,7 +21,12 @@ namespace FerrySim.World.Sea
 	/// bit for bit. The own ship's ring takes its drawn position each time pack time passes a knot (simulation time with no
 	/// traffic); its wake is only drawn, never felt (ADR 0006).
 	/// </para>
-	/// Everything is allocated at construction; <see cref="Update"/> allocates nothing.
+	/// <para>
+	/// To choose, every vessel that can make a wake is sampled where it is now; only those whose whole track (within its speed
+	/// bound times the track's span of now) could reach the target have their knots read, one sample per vessel per knot window
+	/// as the core shifts its own.
+	/// </para>
+	/// Everything is allocated at construction and in <see cref="Configure"/>; <see cref="Update"/> allocates nothing.
 	/// </summary>
 	public sealed class WakeSources
 	{
@@ -25,9 +35,6 @@ namespace FerrySim.World.Sea
 
 		/// <summary>Points per source in the shader arrays: the present position and the knots.</summary>
 		public const int Points = TrafficWakeField.TrackPoints;
-
-		/// <summary>Farthest a traffic vessel may be from the camera to be drawn, m.</summary>
-		public const double Range = 1500.0;
 
 		/// <summary><see cref="VesselAt"/> for the own ship's slot.</summary>
 		public const int OwnShip = -1;
@@ -59,6 +66,12 @@ namespace FerrySim.World.Sea
 		// Margin on the age beyond which a piece draws nothing, s.
 		private const double AgeSlack = 0.05;
 
+		// Margin on the speed below which a piece draws nothing, m/s.
+		private const double SpeedSlack = 0.01;
+
+		// Half the side of the target square sources are chosen for, m.
+		private const double TargetHalf = 0.5 * WakeRenderer.Size;
+
 		private readonly WakeTrack _own = new WakeTrack();
 		private readonly WakeTrack[] _rings = new WakeTrack[MaxSources];
 		private readonly int[] _ringVessel = new int[MaxSources];
@@ -66,10 +79,18 @@ namespace FerrySim.World.Sea
 		private readonly int[] _topVessel = new int[MaxSources];
 		private readonly double[] _topScore = new double[MaxSources];
 		private readonly int[] _topRing = new int[MaxSources];
-		private readonly double[] _knotTime = new double[WakeTrack.Capacity];
-		private readonly double[] _knotNorth = new double[WakeTrack.Capacity];
-		private readonly double[] _knotEast = new double[WakeTrack.Capacity];
-		private readonly double[] _knotSpeed = new double[WakeTrack.Capacity];
+		private readonly double[] _trackNorth = new double[Points];
+		private readonly double[] _trackEast = new double[Points];
+		private readonly double[] _trackAge = new double[Points];
+		private readonly double[] _trackSpeed = new double[Points];
+		private readonly double[] _trackAlong = new double[Points];
+
+		// Per vessel: the knot window its knots are for, how many (newest first, until the first absence) and the knots.
+		private double[] _cacheWindow = new double[0];
+		private int[] _cacheCount = new int[0];
+		private double[] _cacheNorth = new double[0];
+		private double[] _cacheEast = new double[0];
+		private double[] _cacheSpeed = new double[0];
 
 		private readonly int[] _slotVessel = new int[MaxSources];
 		private readonly int[] _slotPoints = new int[MaxSources];
@@ -81,6 +102,7 @@ namespace FerrySim.World.Sea
 		private readonly double[] _age = new double[MaxSources * Points];
 		private readonly double[] _speed = new double[MaxSources * Points];
 		private readonly double[] _along = new double[MaxSources * Points];
+		private readonly double[] _path = new double[MaxSources * Points];
 
 		private TrafficWakeField _field;
 		private double _ownLength, _ownBeam, _ownSize;
@@ -120,6 +142,22 @@ namespace FerrySim.World.Sea
 		public void Configure(TrafficWakeField traffic, double ownLength, double ownBeam, double ownDraft)
 		{
 			_field = traffic;
+			var vessels = traffic != null ? traffic.Count : 0;
+			if (_cacheWindow.Length < vessels)
+			{
+				_cacheWindow = new double[vessels];
+				_cacheCount = new int[vessels];
+				_cacheNorth = new double[vessels * TrafficWakeField.KnotCount];
+				_cacheEast = new double[vessels * TrafficWakeField.KnotCount];
+				_cacheSpeed = new double[vessels * TrafficWakeField.KnotCount];
+			}
+
+			for (var v = 0; v < _cacheWindow.Length; v++)
+			{
+				_cacheWindow[v] = double.NaN;
+				_cacheCount[v] = 0;
+			}
+
 			_ownLength = ownLength;
 			_ownBeam = ownBeam;
 			_ownSize = KelvinWake.SizeScale(ownLength, ownBeam, ownDraft);
@@ -193,8 +231,8 @@ namespace FerrySim.World.Sea
 		/// the cusp foam reach from any such foot (at the older end plus the seam width); it holds the feet's contributions and a
 		/// nearest point inside the segment. Piece <see cref="Points"/> − 1 + k is the square around knot k + 1 as wide as its own
 		/// wedge, for points whose nearest point is that knot (outside a turn, past the track's end). A piece whose ages are all
-		/// at or past <see cref="KelvinWake.AgeLimit"/> draws nothing and, like unused pieces and slots, is a degenerate quad at
-		/// the centre. Pieces overlap; the shader writes each texel once per source.
+		/// at or past <see cref="KelvinWake.AgeLimit"/> or speeds all below <see cref="KelvinWake.SpeedCutoff"/> (see Live) draws
+		/// nothing and, like unused pieces and slots, is a degenerate quad at the centre. Pieces overlap; the shader writes each texel once per source.
 		/// <para>
 		/// A piece wholly outside the target square (half side <paramref name="halfSize"/> m around the centre) is degenerate
 		/// too. Each drawn piece's four <paramref name="windows"/> hold the first and last segment (x, y) its texels need: every
@@ -253,9 +291,8 @@ namespace FerrySim.World.Sea
 					var length = Math.Sqrt(dn * dn + de * de);
 					var seam = TrafficWakeField.SeamWidth;
 
-					// The youngest age any foot on the segment's line within the seam width of its ends can have.
-					var youngest = length > 0 ? _age[a] - seam * Math.Abs(_age[b] - _age[a]) / length : _age[a];
-					if (youngest >= KelvinWake.AgeLimit + AgeSlack)
+					// No foot on the segment's line within the seam width of its ends is both young and fast enough.
+					if (!Live(_age[a], _age[b], _speed[a], _speed[b], length))
 					{
 						Degenerate(vertices, segment);
 					}
@@ -272,7 +309,7 @@ namespace FerrySim.World.Sea
 						Corner(vertices, segment + 3, bn + un * extend, be + ue * extend, -ue, un, half);
 					}
 
-					if (_age[b] >= KelvinWake.AgeLimit + AgeSlack)
+					if (!(_age[b] < KelvinWake.AgeLimit + AgeSlack) || !(_speed[b] >= KelvinWake.SpeedCutoff - SpeedSlack))
 					{
 						Degenerate(vertices, knot);
 					}
@@ -621,13 +658,13 @@ namespace FerrySim.World.Sea
 				_own.Push(packTime, north, east, speed);
 			}
 
-			if (!(speed >= KelvinWake.SpeedCutoff) || !(_ownSize > 0))
+			if (!(_ownSize > 0))
 			{
 				return;
 			}
 
 			Pack(Count, OwnShip, _own, packTime, north, east, speed, _ownLength, _ownBeam, _ownSize);
-			if (_slotPoints[Count] >= 2)
+			if (_slotPoints[Count] >= 2 && SlotLive(Count))
 			{
 				Count++;
 			}
@@ -638,24 +675,35 @@ namespace FerrySim.World.Sea
 			var replay = field.Replay;
 			var capacity = MaxSources - Count;
 			var ranked = 0;
-			var range2 = Range * Range;
+			var window = TrafficWakeField.KnotTime(packTime);
+			// The track spans less than this much time before now: the present position and the knots back from the window.
+			const double span = TrafficWakeField.KnotCount * TrafficWakeField.KnotSeconds;
 			for (var v = 0; v < field.Count; v++)
 			{
-				if (!field.MakesWake(v) || !replay.TrySample(v, packTime, out var sample))
+				if (!field.MakesWake(v) || !replay.TrySample(v, packTime, out var head))
 				{
 					continue;
 				}
 
-				var speed = sample.SpeedOverGround;
-				var dn = sample.North - cameraNorth;
-				var de = sample.East - cameraEast;
-				var distance2 = dn * dn + de * de;
-				if (!(speed >= KelvinWake.SpeedCutoff) || !(distance2 <= range2))
+				// The whole track lies within the speed bound times its span of the vessel, and its wake within the reach of a
+				// track that long.
+				var halfBeam = 0.5 * replay.Pack.Vessels[v].Hull.Beam;
+				var travel = field.SpeedBound(v) * span;
+				var coarse = travel + Reach(travel + TrafficWakeField.SeamWidth, halfBeam) + TrafficWakeField.SeamWidth;
+				if (!MeetsTarget(head.North - coarse, head.North + coarse, head.East - coarse, head.East + coarse))
 				{
 					continue;
 				}
 
-				var score = speed * field.Length(v) / Math.Max(Math.Sqrt(distance2), 1.0);
+				var fastest = LiveReach(field, v, packTime, window, head, halfBeam);
+				if (!(fastest > 0))
+				{
+					continue;
+				}
+
+				var dn = head.North - cameraNorth;
+				var de = head.East - cameraEast;
+				var score = fastest * field.Length(v) / Math.Max(Math.Sqrt(dn * dn + de * de), 1.0);
 				if (ranked == capacity && !(score > _topScore[ranked - 1]))
 				{
 					continue;
@@ -714,7 +762,7 @@ namespace FerrySim.World.Sea
 			{
 				var vessel = _topVessel[i];
 				var ring = _rings[_topRing[i]];
-				Knots(field, vessel, packTime, ring);
+				Knots(vessel, window, ring);
 				replay.TrySample(vessel, packTime, out var head);
 				Pack(Count, vessel, ring, packTime, head.North, head.East, head.SpeedOverGround, field.Length(vessel),
 					replay.Pack.Vessels[vessel].Hull.Beam, field.SizeScale(vessel));
@@ -725,50 +773,198 @@ namespace FerrySim.World.Sea
 			}
 		}
 
-		/// <summary>Brings a vessel's ring to the knot window of <paramref name="packTime"/>, as <see cref="TrafficWakeField"/> fills its own.</summary>
-		private void Knots(TrafficWakeField field, int vessel, double packTime, WakeTrack ring)
+		/// <summary>
+		/// The fastest speed at either end of a live segment of the vessel's track (present position <paramref name="head"/>, then
+		/// its knots), if the wake of its live segments can reach the target; else 0. A segment's wake comes from feet within the
+		/// seam width of its ends, so it lies within the seam width and the reach of the track's length from the points up to the
+		/// last live segment's older end.
+		/// </summary>
+		private double LiveReach(TrafficWakeField field, int v, double packTime, double window, TrafficSample head, double halfBeam)
 		{
-			var window = TrafficWakeField.KnotTime(packTime);
+			var knots = EnsureKnots(field, v, window);
+			if (knots == 0)
+			{
+				return 0.0;
+			}
+
+			_trackNorth[0] = head.North;
+			_trackEast[0] = head.East;
+			_trackAge[0] = 0.0;
+			_trackSpeed[0] = head.SpeedOverGround;
+			_trackAlong[0] = 0.0;
+			var first = v * TrafficWakeField.KnotCount;
+			for (var j = 0; j < knots; j++)
+			{
+				_trackNorth[j + 1] = _cacheNorth[first + j];
+				_trackEast[j + 1] = _cacheEast[first + j];
+				_trackAge[j + 1] = packTime - (window - j * TrafficWakeField.KnotSeconds);
+				_trackSpeed[j + 1] = _cacheSpeed[first + j];
+				_trackAlong[j + 1] = _trackAlong[j] + Distance(_trackNorth[j], _trackEast[j], _trackNorth[j + 1], _trackEast[j + 1]);
+			}
+
+			var last = -1;
+			var fastest = 0.0;
+			for (var j = 0; j < knots; j++)
+			{
+				if (Live(_trackAge[j], _trackAge[j + 1], _trackSpeed[j], _trackSpeed[j + 1], _trackAlong[j + 1] - _trackAlong[j]))
+				{
+					last = j;
+					fastest = Math.Max(fastest, Math.Max(_trackSpeed[j], _trackSpeed[j + 1]));
+				}
+			}
+
+			if (last < 0)
+			{
+				return 0.0;
+			}
+
+			double south = double.PositiveInfinity, north = double.NegativeInfinity, west = double.PositiveInfinity, east = double.NegativeInfinity;
+			for (var i = 0; i <= last + 1; i++)
+			{
+				south = Math.Min(south, _trackNorth[i]);
+				north = Math.Max(north, _trackNorth[i]);
+				west = Math.Min(west, _trackEast[i]);
+				east = Math.Max(east, _trackEast[i]);
+			}
+
+			var margin = Reach(_trackAlong[last + 1] + TrafficWakeField.SeamWidth, halfBeam) + TrafficWakeField.SeamWidth;
+			return MeetsTarget(south - margin, north + margin, west - margin, east + margin) ? Math.Max(fastest, double.Epsilon) : 0.0;
+		}
+
+		// Whether a box (world north and east, m) meets the target square around this frame's centre.
+		private bool MeetsTarget(double south, double north, double west, double east) =>
+			north >= CenterNorth - TargetHalf && south <= CenterNorth + TargetHalf && east >= CenterEast - TargetHalf && west <= CenterEast + TargetHalf;
+
+		/// <summary>
+		/// Whether a segment's wake can be non-zero: it is not where the vessel lay still (shorter than
+		/// <see cref="TrafficWakeField.StillSegment"/>: no share of the wake), and some foot on its line within the seam width of
+		/// its ends is younger than the age limit and at least as fast as the cut-off, both linear along the line
+		/// (TrafficWakeField's Wake), with margins for the shader's single precision.
+		/// </summary>
+		private static bool Live(double age0, double age1, double speed0, double speed1, double length)
+		{
+			if (!(length >= TrafficWakeField.StillSegment))
+			{
+				return false;
+			}
+
+			var past = TrafficWakeField.SeamWidth / length;
+			var low = -past;
+			var high = 1.0 + past;
+			Narrow(ref low, ref high, age0, age1 - age0, KelvinWake.AgeLimit + AgeSlack, true);
+			Narrow(ref low, ref high, speed0, speed1 - speed0, KelvinWake.SpeedCutoff - SpeedSlack, false);
+			return low <= high;
+		}
+
+		// Narrows [low, high] to where value + s × slope is below the limit (or, not below, at or above it).
+		private static void Narrow(ref double low, ref double high, double value, double slope, double limit, bool below)
+		{
+			if (slope == 0.0)
+			{
+				if (below ? !(value < limit) : !(value >= limit))
+				{
+					low = 1.0;
+					high = 0.0;
+				}
+
+				return;
+			}
+
+			var s = (limit - value) / slope;
+			if (below == slope > 0.0)
+			{
+				high = Math.Min(high, s);
+			}
+			else
+			{
+				low = Math.Max(low, s);
+			}
+
+			if (double.IsNaN(s))
+			{
+				low = 1.0;
+				high = 0.0;
+			}
+		}
+
+		// Whether the track packed in a slot has a live segment.
+		private bool SlotLive(int slot)
+		{
+			var first = slot * Points;
+			for (var i = first; i < first + _slotPoints[slot] - 1; i++)
+			{
+				if (Live(_age[i], _age[i + 1], _speed[i], _speed[i + 1], _along[i + 1] - _along[i]))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		/// <summary>
+		/// Brings vessel <paramref name="v"/>'s cached knots to <paramref name="window"/> as <see cref="TrafficWakeField"/> fills
+		/// its own: when the window has moved on by one knot only the newest is sampled, else all are, newest first until the
+		/// first absence. Returns how many there are.
+		/// </summary>
+		private int EnsureKnots(TrafficWakeField field, int v, double window)
+		{
+			if (_cacheWindow[v] == window)
+			{
+				return _cacheCount[v];
+			}
+
 			var replay = field.Replay;
+			var first = v * TrafficWakeField.KnotCount;
+			var n = 0;
+			if (_cacheWindow[v] == window - TrafficWakeField.KnotSeconds)
+			{
+				if (replay.TrySample(v, window, out var knot))
+				{
+					var kept = Math.Min(_cacheCount[v], TrafficWakeField.KnotCount - 1);
+					Array.Copy(_cacheNorth, first, _cacheNorth, first + 1, kept);
+					Array.Copy(_cacheEast, first, _cacheEast, first + 1, kept);
+					Array.Copy(_cacheSpeed, first, _cacheSpeed, first + 1, kept);
+					_cacheNorth[first] = knot.North;
+					_cacheEast[first] = knot.East;
+					_cacheSpeed[first] = knot.SpeedOverGround;
+					n = kept + 1;
+				}
+			}
+			else
+			{
+				for (var j = 0; j < TrafficWakeField.KnotCount; j++)
+				{
+					if (!replay.TrySample(v, window - j * TrafficWakeField.KnotSeconds, out var knot))
+					{
+						break;
+					}
+
+					_cacheNorth[first + j] = knot.North;
+					_cacheEast[first + j] = knot.East;
+					_cacheSpeed[first + j] = knot.SpeedOverGround;
+					n++;
+				}
+			}
+
+			_cacheWindow[v] = window;
+			_cacheCount[v] = n;
+			return n;
+		}
+
+		/// <summary>Brings a vessel's ring to its cached knots for <paramref name="window"/> (oldest pushed first).</summary>
+		private void Knots(int vessel, double window, WakeTrack ring)
+		{
 			if (ring.Count > 0 && ring.NewestTime == window)
 			{
 				return;
 			}
 
-			if (ring.Count > 0 && ring.NewestTime == window - TrafficWakeField.KnotSeconds)
-			{
-				if (replay.TrySample(vessel, window, out var knot))
-				{
-					ring.Push(window, knot.North, knot.East, knot.SpeedOverGround);
-				}
-				else
-				{
-					ring.Clear();
-				}
-
-				return;
-			}
-
 			ring.Clear();
-			var n = 0;
-			for (var j = 0; j < TrafficWakeField.KnotCount; j++)
+			var first = vessel * TrafficWakeField.KnotCount;
+			for (var j = _cacheCount[vessel] - 1; j >= 0; j--)
 			{
-				var time = window - j * TrafficWakeField.KnotSeconds;
-				if (!replay.TrySample(vessel, time, out var knot))
-				{
-					break;
-				}
-
-				_knotTime[n] = time;
-				_knotNorth[n] = knot.North;
-				_knotEast[n] = knot.East;
-				_knotSpeed[n] = knot.SpeedOverGround;
-				n++;
-			}
-
-			for (var j = n - 1; j >= 0; j--)
-			{
-				ring.Push(_knotTime[j], _knotNorth[j], _knotEast[j], _knotSpeed[j]);
+				ring.Push(window - j * TrafficWakeField.KnotSeconds, _cacheNorth[first + j], _cacheEast[first + j], _cacheSpeed[first + j]);
 			}
 		}
 
@@ -781,7 +977,7 @@ namespace FerrySim.World.Sea
 			_slotLength[slot] = length;
 			_slotBeam[slot] = beam;
 			_slotSize[slot] = size;
-			Set(first, north, east, 0.0, speed, 0.0);
+			Set(first, north, east, 0.0, speed, 0.0, 0.0);
 			var chord = 0.0;
 			var arc = 0.0;
 			double lastNorth = 0.0, lastEast = 0.0;
@@ -800,22 +996,27 @@ namespace FerrySim.World.Sea
 
 				lastNorth = pointNorth;
 				lastEast = pointEast;
-				Set(first + j + 1, pointNorth, pointEast, packTime - time, pointSpeed, chord + arc);
+				var i = first + j;
+				Set(i + 1, pointNorth, pointEast, packTime - time, pointSpeed, chord + arc,
+					_path[i] + KelvinWake.Path(_speed[i], pointSpeed, chord + arc - _along[i], 1.0));
+				// A segment where the vessel lay still takes no share of the wake, decided here in double as the core does.
+				AlongData[i].z = chord + arc - _along[i] >= TrafficWakeField.StillSegment ? 0f : 1f;
 			}
 
 			_slotPoints[slot] = n + 1;
 			SourceData[slot] = new Vector4(n + 1, (float)length, (float)size, (float)beam);
 		}
 
-		private void Set(int i, double north, double east, double age, double speed, double along)
+		private void Set(int i, double north, double east, double age, double speed, double along, double path)
 		{
 			_north[i] = north;
 			_east[i] = east;
 			_age[i] = age;
 			_speed[i] = speed;
 			_along[i] = along;
+			_path[i] = path;
 			PointData[i] = new Vector4((float)(north - CenterNorth), (float)(east - CenterEast), (float)age, (float)speed);
-			AlongData[i] = new Vector4((float)along, 0f, 0f, 0f);
+			AlongData[i] = new Vector4((float)along, (float)path, 0f, 0f);
 		}
 
 		/// <summary>Marks the slots from <paramref name="from"/> on unused for the shader.</summary>

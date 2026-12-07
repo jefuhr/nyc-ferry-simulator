@@ -100,8 +100,10 @@ namespace FerrySim.World.Sea.Tests
 				{
 					var east = -0.5 * WakeRenderer.Size + (column + 0.5) * WakeRenderer.Texel;
 					var gpu = heights[row * n + column];
-					var core = field.Elevation(_wakes.CenterNorth + north, _wakes.CenterEast + east, time);
-					var mirror = WakeShaderMirror.Sample(_wakes.Sources, (float)north, (float)east).x;
+					// The target fades to zero just inside its edge (1 within EdgeFadeStart, beyond the sea's full-amplitude square).
+					var fade = WakeShaderMirror.EdgeFade((float)north, (float)east);
+					var core = fade * field.Elevation(_wakes.CenterNorth + north, _wakes.CenterEast + east, time);
+					var mirror = fade * WakeShaderMirror.Sample(_wakes.Sources, (float)north, (float)east).x;
 					worstCore = Math.Max(worstCore, Math.Abs(gpu - core));
 					worstMirror = Math.Max(worstMirror, Math.Abs(gpu - mirror));
 					worstFlipped = Math.Max(worstFlipped, Math.Abs(heights[(n - 1 - row) * n + column] - core));
@@ -241,9 +243,14 @@ namespace FerrySim.World.Sea.Tests
 			Assert.That(_wakes.SourceCount, Is.EqualTo(1), "the own ship, moving, with no traffic");
 			Assert.That(SeaWakeHook.Active, Is.True);
 			yield return null;
+			// Stopped, the wake already made stays until it ages out (review finding 3: the core keeps it), then there is none.
 			_wakes.Render(605, true, 40, 0, 0, 0, 0);
+			Assert.That(_wakes.Drawing, Is.True);
+			Assert.That(_wakes.SourceCount, Is.EqualTo(1), "stopped: the wake made while moving stays");
+			Assert.That(SeaWakeHook.Active, Is.True);
+			_wakes.Render(604 + KelvinWake.AgeLimit + 1, true, 40, 0, 0, 0, 0);
 			Assert.That(_wakes.Drawing, Is.False);
-			Assert.That(_wakes.SourceCount, Is.Zero, "stopped: no wake");
+			Assert.That(_wakes.SourceCount, Is.Zero, "stopped and aged out: no wake");
 			Assert.That(SeaWakeHook.Active, Is.False);
 			_wakes.Configure(Harbor(600), 26, 8, 1.5);
 			_wakes.Render(600, false, 0, 0, 0, 0, 0);
