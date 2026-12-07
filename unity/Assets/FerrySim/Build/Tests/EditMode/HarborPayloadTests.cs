@@ -91,6 +91,30 @@ namespace FerrySim.Build.Tests
 			Assert.That(final.Where(f => f.StartsWith(root + "/", StringComparison.Ordinal)), Is.EqualTo(expected));
 		}
 
+		// Independently exercise the real sea and the production file-list union.
+		// The full inventory test above still verifies every skyline/source pin.
+		[Test, Category("HarborRealData")] public void RealSeaAndHarborOnlyFileListVerifyIndependentlyOfSkylineSourcePins()
+		{
+			var repo = PlayerPayload.RepoRoot;
+			var harbor = Path.Combine(repo, HarborPayload.Harbor);
+			var runtime = FerrySim.Core.Serialization.HarborRuntimePackJson.Load(Path.Combine(harbor, "runtime"));
+			var sea = HarborPayload.ValidateSea(repo, runtime);
+			Assert.That(sea.RuntimeDigest, Is.EqualTo(runtime.Digest));
+			Assert.That(sea.EnvironmentDepthDigest, Is.EqualTo(runtime.EnvironmentDepthDigest));
+			Assert.That(sea.Digest, Is.EqualTo(File.ReadAllText(Path.Combine(harbor, "sea/DIGEST")).Trim()));
+			var roots = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(repo, HarborPayload.Configuration)))["roots"].Values<string>();
+			var paths = HarborPayload.EnumerateRoots(repo, roots);
+			var inventory = new Newtonsoft.Json.Linq.JObject
+			{
+				["files"] = new Newtonsoft.Json.Linq.JArray(paths.Select(path => new Newtonsoft.Json.Linq.JObject { ["path"] = path }))
+			};
+			var discovered = PlayerPayload.DataFiles(PlayerPayload.FieldsInScenes(new[] { HarborPayload.Scene }), repo);
+			var final = HarborPayload.PlayerFiles(discovered, inventory, true);
+			var expected = new[] { "DIGEST", "depth_cap.bin", "exposure.bin", "fetch.bin", "manifest.json" }
+				.Select(name => HarborPayload.Sea + "/" + name);
+			Assert.That(final.Where(path => path.StartsWith(HarborPayload.Sea + "/", StringComparison.Ordinal)), Is.EqualTo(expected));
+		}
+
 		[Test, Category("HarborRealData")] public void MissingOrMismatchedSeaIsRefusedBeforeAnyBuild()
 		{
 			var harbor = Path.Combine(PlayerPayload.RepoRoot, HarborPayload.Harbor);
