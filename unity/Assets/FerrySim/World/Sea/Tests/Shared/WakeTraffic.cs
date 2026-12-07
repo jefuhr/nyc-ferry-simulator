@@ -120,6 +120,47 @@ namespace FerrySim.World.Sea.Tests
 		}
 
 		/// <summary>
+		/// The core's harbor-scale cost fixture (FerrySim.Core.Tests TrafficWakeCostTests.Harbor485, the same seed and draws): 485
+		/// vessels on the Unity traffic fixture's grid (25 columns, 1300 m by 1400 m, from 7 km south and 9 km west of the world
+		/// origin) at 0 to 10 m/s, plus a cluster of 20 at 6 to 13 m/s between 200 and 1800 m north of it, 15 to 75 m long,
+		/// each straight, reported every 60 s from pack time 43100 to 43760 and passing its point at 43400.
+		/// </summary>
+		public static Vessel[] Harbor485()
+		{
+			var vessels = new Vessel[485];
+			var random = new Random(3);
+			for (var i = 0; i < vessels.Length; i++)
+			{
+				double n, e;
+				if (i < 20)
+				{
+					n = 200 + random.NextDouble() * 1600;
+					e = -800 + random.NextDouble() * 1600;
+				}
+				else
+				{
+					n = -7000 + i % 25 * 1300;
+					e = -9000 + i / 25 * 1400;
+				}
+
+				var speed = i < 20 ? 6 + random.NextDouble() * 7 : random.NextDouble() * 10;
+				var course = random.NextDouble() * 2 * Math.PI;
+				var length = 15 + random.NextDouble() * 60;
+				var reports = new List<Report>();
+				for (var k = 0; k < 12; k++)
+				{
+					var t = k * 60.0;
+					reports.Add(new Report(43100 + t, n - speed * 300 * Math.Cos(course) + speed * Math.Cos(course) * t,
+						e - speed * 300 * Math.Sin(course) + speed * Math.Sin(course) * t, speed, course));
+				}
+
+				vessels[i] = Reported(366100000 + i, length, length / 3.5, 1.5 + length / 40, reports);
+			}
+
+			return vessels;
+		}
+
+		/// <summary>
 		/// <paramref name="count"/> vessels at 4 to 10 m/s, 20 to 110 m long, on mixed courses, that are within
 		/// <paramref name="radius"/> m of (<paramref name="north"/>, <paramref name="east"/>) at pack time <paramref name="at"/>.
 		/// </summary>
