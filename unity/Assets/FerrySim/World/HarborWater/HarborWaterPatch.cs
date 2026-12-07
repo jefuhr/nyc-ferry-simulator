@@ -178,7 +178,8 @@ namespace FerrySim.HarborWater
 		private bool SameLayout(HarborWaterService service)
 		{
 			// Only geometry and normalized weights are reused. Samples and the scenario's time offset come from
-			// the new service; equal gauge counts or shared object references alone do not prove a matching layout.
+			// the new service; equal gauge counts or shared object references alone do not prove a matching layout,
+			// and neither do equal gauges under a different tide domain.
 			var a = _service.Datum.Lattice;
 			var b = service.Datum.Lattice;
 			if (a.OriginNorth != b.OriginNorth || a.OriginEast != b.OriginEast || a.CellSize != b.CellSize || a.Rows != b.Rows || a.Columns != b.Columns)
@@ -200,7 +201,8 @@ namespace FerrySim.HarborWater
 				if (before[i].Id != after[i].Id || before[i].North != after[i].North || before[i].East != after[i].East ||
 					before[i].Latitude != after[i].Latitude || before[i].Longitude != after[i].Longitude) return false;
 			}
-			return true;
+			// The southern tide domain changes the weights as much as the gauges do.
+			return HarborWaterService.SameDomain(_service.Environment.Pack.WaterLevelBlend, service.Environment.Pack.WaterLevelBlend);
 		}
 
 		/// <summary>Updates baked vertices and submits them without per-frame allocations or geodesy.</summary>
