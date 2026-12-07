@@ -77,7 +77,18 @@ def test_rockaway_fixture_has_two_benchmark_cases_and_actual_north_berth():
 	assert route["departure_stop"]=="23" and route["arrival_stop"]=="88"
 	assert route["arrival_face"]["segment_ids"] == [603232866]
 	assert route["corridor"]["zero_missing"] and route["corridor"]["minimum_day_under_keel_m"] >= .3
+	assert route["corridor"]["minimum_contact_separation_m"] >= 15.
 	assert [s["id"] for s in route["required_spans"]] == ["enc:0226041138B21C82","enc:022634B9590F1C82"]
 	cases = [c for c in json.loads((root/"matrix.json").read_text())["scenarios"] if c["route"]=="rockaway"]
 	assert len(cases)==2 and {c["traffic"] for c in cases}=={False,True}
 	assert all(c["displays"] and c["render"]=="both" and c["duration"]==6000 for c in cases)
+
+
+def test_route_contact_clearance_rejects_crossing_and_near_miss():
+	contacts = [{"id": 1, "start_ne_m":[0.,-10.], "end_ne_m":[0.,10.]},
+		{"id": 2, "start_ne_m":[30.,20.], "end_ne_m":[50.,20.]}]
+	with pytest.raises(ValueError,match="contact 1"):
+		prepare.contact_clearance([[-20.,0.],[20.,0.]],contacts)
+	with pytest.raises(ValueError,match="contact 2"):
+		prepare.contact_clearance([[30.,10.],[50.,10.]],contacts)
+	assert prepare.contact_clearance([[30.,-10.],[50.,-10.]],contacts) == pytest.approx(30.)

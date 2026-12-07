@@ -74,6 +74,16 @@ def corridor(depth, points, half_width=15, spacing=2.5, *, samples=False):
 	return (result, np.array(known)) if samples else result
 
 
+def contact_clearance(points, contacts, half_width=15.):
+	"""Depth under a floating structure can be water: independently reject contact geometry."""
+	line = LineString(points)
+	minimum, segment_id = min(
+		(line.distance(LineString([s['start_ne_m'],s['end_ne_m']])), s['id']) for s in contacts)
+	if minimum < half_width:
+		raise ValueError(f'route corridor intersects contact {segment_id} (centreline separation {minimum:.3f} m)')
+	return minimum
+
+
 def choose_window(days, travel_minutes, minimum_level_m):
 	"""Authoring choice: minimize arrival current among complete, tide-feasible daytime cases."""
 	options = [(speed, day['date'], minute, day['lowest_level_m'])
@@ -204,8 +214,12 @@ def rockaway_route(harbor, depth, contacts, by_span, provenance, reviewed, audit
 	spans = ['enc:0226041138B21C82','enc:022634B9590F1C82']
 	centres = [shape(by_span[s]['geometry_ne_m']).centroid.coords[0] for s in spans]
 	# Local-grid simulator authoring estimates, independently accepted by the planner.
-	anchors = [tuple(start+sn*160),centres[0],(-14500,1000),(-15500,4500),
-		(-15300,6650),(-14300,9500),centres[1]]
+	# Do not shortcut across the Bay Ridge landing on the first turn,
+	# or across the Rockaway barge on the last. In the simulator's
+	# water depth, floating and fixed structures can both have deep bed.
+	anchors = [tuple(start+sn*400),tuple(start+np.array([300.,-500.])),
+		centres[0],(-14500,1000),(-15500,4500),(-15300,6650),(-14300,9500),
+		centres[1],tuple(middle+np.array([100.,0.]))]
 	vessel = json.loads((Path(__file__).resolve().parents[2]/'vessels/t-class.json').read_text())['particulars']
 	draft = vessel['maxDraft']['value']
 	desired_ukc = .3
@@ -223,6 +237,7 @@ def rockaway_route(harbor, depth, contacts, by_span, provenance, reviewed, audit
 	points.extend(plan(depth,points[-1],approach,deep=threshold,clear=25.))
 	points = [list(map(float,p)) for p in points]
 	line = LineString(points)
+	min_contact_m = contact_clearance(points,contacts)
 	report, sampled = corridor(depth,points,samples=True)
 	if not report['zero_missing']:
 		raise ValueError('Rockaway corridor has missing depth')
@@ -232,7 +247,8 @@ def rockaway_route(harbor, depth, contacts, by_span, provenance, reviewed, audit
 	feasible = [dict(date=day,lowest_level_m=low[day],currents=current_windows(harbor/'env/days'/day,approach))
 		for day in levels if day_ukc[day]>=desired_ukc]
 	window = choose_window(feasible,estimate_minutes,-math.inf)
-	report.update(minimum_day_under_keel_m=day_ukc[window['date']],draft_m=draft,day=window['date'])
+	report.update(minimum_day_under_keel_m=day_ukc[window['date']],draft_m=draft,day=window['date'],
+		minimum_contact_separation_m=min_contact_m)
 	crossings = []
 	positions = []
 	for sid in spans:
