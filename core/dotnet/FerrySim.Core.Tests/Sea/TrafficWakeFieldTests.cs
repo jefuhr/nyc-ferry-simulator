@@ -475,6 +475,220 @@ namespace FerrySim.Core.Tests.Sea
 			Assert.That(field.Track(0, -100, points), Is.Zero, "absent");
 		}
 
+		// The drawn wake picks its vessels by where their tracks can be: every point a vessel passes within a span of time lies
+		// within its speed bound times that span of where it is, on straight runs, through stops and starts and with irregular
+		// reports. Static and left-out vessels have none.
+		[Test]
+		public void SpeedBound_BoundsTheReplaySpeedEverywhere()
+		{
+			var stopping = new TrafficFixtures.Track { Mmsi = 366000002 };
+			var r = new Random(11);
+			double n = 0, e = 0, sog = 9, cog = 0.3;
+			for (var t = 0.0; t <= 600; t += 4 + r.Next(17))
+			{
+				stopping.Reports.Add(new TrafficFixtures.Report(t, n, e, sog, cog, cog));
+				var next = r.NextDouble() < 0.3 ? 0 : 2 + r.NextDouble() * 10;
+				cog += (r.NextDouble() - 0.5) * 0.6;
+				n += 0.5 * (sog + next) * 8 * Math.Cos(cog);
+				e += 0.5 * (sog + next) * 8 * Math.Sin(cog);
+				sog = next;
+			}
+
+			var moored = North(366000003, 0);
+			moored.Moving = false;
+			var field = new TrafficWakeField(new TrafficReplay(TrafficFixtures.Pack(North(366000001, 10), stopping, moored, North(366000004, 7))), 0.0, 3);
+			for (var v = 0; v < 2; v++)
+			{
+				var bound = field.SpeedBound(v);
+				Assert.That(bound, Is.GreaterThan(0));
+				double worst = 0;
+				for (var t = 0.0; t < 600; t += 0.5)
+				{
+					if (!field.Replay.TrySample(v, t, out var a) || !field.Replay.TrySample(v, t + 0.5, out var b)) continue;
+					var step = Math.Sqrt((b.North - a.North) * (b.North - a.North) + (b.East - a.East) * (b.East - a.East)) / 0.5;
+					worst = Math.Max(worst, Math.Max(step, a.SpeedOverGround) / bound);
+				}
+
+				TestContext.WriteLine($"vessel {v}: bound {bound:F2} m/s, highest speed over it {worst:F3}");
+				Assert.That(worst, Is.LessThanOrEqualTo(1.0));
+				Assert.That(worst, Is.GreaterThan(0.5), "and not far above it");
+			}
+
+			Assert.That(field.SpeedBound(2), Is.Zero, "moored");
+			Assert.That(field.SpeedBound(3), Is.Zero, "left out");
+			Assert.That(field.SpeedBound(-1), Is.Zero);
+			Assert.That(field.SpeedBound(4), Is.Zero);
+		}
+
+		// The wake carries no wave the drawn target cannot resolve: nothing shorter than three of its texels has weight, and full
+		// weight starts at five (one constant ties them to the texel).
+		[Test]
+		public void ShortWaveCut_IsTiedToTheDrawnTexel()
+		{
+			Assert.That(KelvinWake.ShortestWave, Is.EqualTo(3 * KelvinWake.DrawnTexel));
+			Assert.That(KelvinWake.ShortWaveFull, Is.EqualTo(5 * KelvinWake.DrawnTexel));
+			Assert.That(KelvinWake.DrawnTexel, Is.EqualTo(1.5625), "the wake target's texel, exact in binary");
+			Assert.That(KelvinWake.ShortWave(3 * KelvinWake.DrawnTexel), Is.Zero);
+			Assert.That(KelvinWake.ShortWave(5 * KelvinWake.DrawnTexel), Is.EqualTo(1.0));
+		}
+
+		// The phase the wake builds up along the track is the wavenumber g / U² integrated over the track, with the speed held at
+		// no less than the cut-off; per straight piece the speed runs linearly, and the line may be extended past its ends.
+		[Test]
+		public void Path_IsTheWavenumberIntegratedAlongTheTrack()
+		{
+			var random = new Random(17);
+			double worst = 0;
+			for (var i = 0; i < 2000; i++)
+			{
+				var speed0 = random.NextDouble() * 14;
+				var speed1 = i % 5 == 0 ? speed0 : random.NextDouble() * 14;
+				var length = 0.01 + random.NextDouble() * 60;
+				var s = -0.5 + random.NextDouble() * 2;
+				double numeric = 0;
+				const int steps = 20000;
+				for (var k = 0; k < steps; k++)
+				{
+					var u = s * (k + 0.5) / steps;
+					var w = Math.Max(speed0 + (speed1 - speed0) * u, KelvinWake.SpeedCutoff);
+					numeric += PhysicalConstants.Gravity / (w * w) * length * s / steps;
+				}
+
+				var path = KelvinWake.Path(speed0, speed1, length, s);
+				worst = Math.Max(worst, Math.Abs(path - numeric) / Math.Max(1.0, Math.Abs(numeric)));
+			}
+
+			Assert.That(worst, Is.LessThan(1e-6));
+			Assert.That(KelvinWake.Path(10, 10, 40, 0.75), Is.EqualTo(PhysicalConstants.Gravity / 100 * 30).Within(1e-12), "steady: k0 times the distance");
+			Assert.That(KelvinWake.Path(0, 0, 40, 1), Is.EqualTo(PhysicalConstants.Gravity / (KelvinWake.SpeedCutoff * KelvinWake.SpeedCutoff) * 40).Within(1e-9));
+			Assert.That(KelvinWake.Path(8, 3, 40, 0), Is.Zero);
+			// The steady pattern is unchanged: the path of a steady track is k0 times the distance astern.
+			Assert.That(KelvinWake.Elevation(120, 20, 5, 9, 40, 20, PhysicalConstants.Gravity / 81 * 120),
+				Is.EqualTo(KelvinWake.Elevation(120, 20, 5, 9, 40, 20)).Within(1e-12));
+		}
+
+		// The wake is a field the drawn target can hold: sampled on its texel grid and read back bilinearly (as the water reads
+		// it), it stays within 5 cm of itself (ADR 0006) behind a steady vessel, one braking from 12.5 m/s to a stop within 8 s
+		// and one starting off as fast, of 20 to 150 m. Where the speed changes along the track, a phase of the local
+		// wavenumber times the distance astern would ripple on centimetre scales far astern; with short waves left in, steady
+		// wakes would alias between texels.
+		[TestCase(0, 60.0)]
+		[TestCase(1, 60.0)]
+		[TestCase(2, 60.0)]
+		[TestCase(0, 20.0)]
+		[TestCase(1, 150.0)]
+		[TestCase(2, 20.0)]
+		public void Wake_ReadBilinearlyFromTheDrawnTexelGrid_StaysWithin5cm(int kind, double length)
+		{
+			var track = new TrafficFixtures.Track { Mmsi = 366000001, Length = length, Beam = length / 4, Draft = 1 + length / 30 };
+			const double change = 300, top = 12.5, ramp = 8;
+			for (var t = 0.0; t <= 600; t += 4)
+			{
+				var u = t - change;
+				double along, speed;
+				switch (kind)
+				{
+					case 0:
+						along = top * u;
+						speed = top;
+						break;
+					case 1:
+						along = u <= 0 ? top * u : u <= ramp ? top * u - top / (2 * ramp) * u * u : top * ramp / 2;
+						speed = u <= 0 ? top : u <= ramp ? top - top / ramp * u : 0;
+						break;
+					default:
+						along = u <= 0 ? 0 : u <= ramp ? top / (2 * ramp) * u * u : top * ramp / 2 + top * (u - ramp);
+						speed = u <= 0 ? 0 : u <= ramp ? top / ramp * u : top;
+						break;
+				}
+
+				track.Reports.Add(new TrafficFixtures.Report(t, along, 0.3 * along, speed, Math.Atan2(0.3, 1), Math.Atan2(0.3, 1)));
+			}
+
+			var field = new TrafficWakeField(new TrafficReplay(TrafficFixtures.Pack(track)), 0.0, -1);
+			const double texel = KelvinWake.DrawnTexel;
+			var random = new Random(23 + kind);
+			double worst = 0, peak = 0;
+			foreach (var time in new[] { change + 12, change + 30, change + 50 })
+			{
+				var points = new WakePoint[TrafficWakeField.TrackPoints];
+				var count = field.Track(0, time, points);
+				double south = double.MaxValue, north = double.MinValue, west = double.MaxValue, east = double.MinValue;
+				for (var k = 0; k < count; k++)
+				{
+					south = Math.Min(south, points[k].North);
+					north = Math.Max(north, points[k].North);
+					west = Math.Min(west, points[k].East);
+					east = Math.Max(east, points[k].East);
+				}
+
+				var margin = 0.45 * points[count - 1].Along + 10;
+				for (var i = 0; i < 30000; i++)
+				{
+					var n = south - margin + random.NextDouble() * (north - south + 2 * margin);
+					var e = west - margin + random.NextDouble() * (east - west + 2 * margin);
+					var r0 = Math.Floor(n / texel);
+					var c0 = Math.Floor(e / texel);
+					var fy = n / texel - r0;
+					var fx = e / texel - c0;
+					double At(double r, double c) => field.Elevation(r * texel, c * texel, time);
+					var read = (1 - fy) * ((1 - fx) * At(r0, c0) + fx * At(r0, c0 + 1)) + fy * ((1 - fx) * At(r0 + 1, c0) + fx * At(r0 + 1, c0 + 1));
+					var exact = field.Elevation(n, e, time);
+					peak = Math.Max(peak, Math.Abs(exact));
+					worst = Math.Max(worst, Math.Abs(read - exact));
+				}
+			}
+
+			TestContext.Out.WriteLine($"{(kind == 0 ? "steady" : kind == 1 ? "stopping" : "starting")} {length} m: peak {peak:F3} m, worst bilinear read {worst * 1000:F1} mm");
+			Assert.That(peak, Is.GreaterThan(0.05), "the fixture has a wake");
+			Assert.That(worst, Is.LessThan(0.05));
+		}
+
+		// A vessel that lay still before starting off leaves segments of no length where it lay (or of a fraction of a micrometre,
+		// as interpolated reports give): they carry no track, so they take no share of the wake. The field is the same whether the
+		// still reports are exactly equal or differ by 0.1 µm, and the same as with the still reports left out but one.
+		[Test]
+		public void StillSegments_TakeNoShareOfTheWake()
+		{
+			TrafficWakeField Field(double jitter, bool still)
+			{
+				var track = new TrafficFixtures.Track { Mmsi = 366000001, Length = 25, Beam = 7, Draft = 2 };
+				const double change = 300, top = 12.5, ramp = 8;
+				for (var t = still ? 0.0 : change; t <= 600; t += 4)
+				{
+					var u = t - change;
+					var along = u <= 0 ? jitter * t : u <= ramp ? top / (2 * ramp) * u * u : top * ramp / 2 + top * (u - ramp);
+					var speed = u <= 0 ? 0 : u <= ramp ? top / ramp * u : top;
+					track.Reports.Add(new TrafficFixtures.Report(t, along, 0.3 * along, speed, Math.Atan2(0.3, 1), Math.Atan2(0.3, 1)));
+				}
+
+				return new TrafficWakeField(new TrafficReplay(TrafficFixtures.Pack(track)), 0.0, -1);
+			}
+
+			var exact = Field(0, true);
+			var jittered = Field(1e-9, true);
+			var started = Field(0, false);
+			var random = new Random(5);
+			double worst = 0, worstStarted = 0, peak = 0;
+			foreach (var time in new[] { 330.0, 345.0, 360.0 })
+			{
+				for (var i = 0; i < 20000; i++)
+				{
+					var north = -150 + random.NextDouble() * 400;
+					var east = -150 + random.NextDouble() * 400;
+					var a = exact.Elevation(north, east, time);
+					peak = Math.Max(peak, Math.Abs(a));
+					worst = Math.Max(worst, Math.Abs(a - jittered.Elevation(north, east, time)));
+					worstStarted = Math.Max(worstStarted, Math.Abs(a - started.Elevation(north, east, time)));
+				}
+			}
+
+			TestContext.Out.WriteLine($"peak {peak * 1000:F1} mm; worst exact vs 0.1 um apart {worst * 1000:F2} mm; vs still reports left out {worstStarted * 1000:F2} mm");
+			Assert.That(peak, Is.GreaterThan(0.05), "the fixture has a wake");
+			Assert.That(worst, Is.LessThan(1e-4));
+			Assert.That(worstStarted, Is.LessThan(1e-4));
+		}
+
 		/// <summary>Vessels criss-crossing a square of half-size <paramref name="half"/> metres at mixed speeds and classes.</summary>
 		internal static TrafficFixtures.Track[] Crowd(int count, double half)
 		{

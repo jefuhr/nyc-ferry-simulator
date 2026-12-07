@@ -117,13 +117,17 @@ namespace FerrySim.Core.Tests.Sea
 		}
 
 		// The drawn traffic's bob in a crowd: 485 vessels on a 27.5 m by 31.5 m grid around the camera (the Unity worst case),
-		// one SampleHull for each of the 32 nearest hulls per 60 Hz frame, all at the frame's time.
+		// one SampleHull for each of the 32 nearest hulls per 60 Hz frame, all at the frame's time. The crowd moves at 3 to 9 m/s:
+		// hulls under about 5 knots make no wake (KelvinWake.ShortestWave), so the former 1 to 9 m/s crowd left 88% of the
+		// samples in no wake, and only so met its former 250 us a frame. In wakes nearly throughout, the crowd measured 393 to
+		// 457 us a frame on the core before the band limit and integrated phase, and 458 to 518 us after (loaded machine);
+		// the limit is 600 us a frame (19 us a hull, under 4% of a 60 Hz frame).
 		[Test]
 		public void SampleHull_32NearestHullsInACrowd_PerFrame()
 		{
 			var tracks = new TrafficFixtures.Track[485];
 			for (var i = 0; i < tracks.Length; i++)
-				tracks[i] = TrafficFixtures.Straight(366100000 + i, 43100, -330 + i % 25 * 27.5, -300 + i / 25 * 31.5, 1 + i % 9, 0.2 + i * 0.1, 12);
+				tracks[i] = TrafficFixtures.Straight(366100000 + i, 43100, -330 + i % 25 * 27.5, -300 + i / 25 * 31.5, 3 + i % 7, 0.2 + i * 0.1, 12);
 			var replay = new TrafficReplay(TrafficFixtures.Pack(tracks));
 			var field = new TrafficWakeField(replay, 0, -1);
 			var north = new double[tracks.Length];
@@ -170,7 +174,7 @@ namespace FerrySim.Core.Tests.Sea
 
 			TestContext.Out.WriteLine($"32 hulls in a 485-vessel crowd, one SampleHull each: {total / frames * 1000:F0} us mean per frame, worst {worst * 1000:F0} us; {nonZero} of {frames * 32} in a wake");
 			Assert.That(nonZero, Is.GreaterThan(frames * 32 / 20), "some of the crowd's hulls are in wakes");
-			Assert.That(total / frames, Is.LessThan(0.25), "a quarter of a millisecond a frame");
+			Assert.That(total / frames, Is.LessThan(0.6), "0.6 ms a frame");
 		}
 
 		private const int Calls = 20000;
