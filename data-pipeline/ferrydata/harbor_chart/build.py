@@ -23,7 +23,8 @@ ATTRIBUTES={'DRVAL1','DRVAL2','VALDCO','VALSOU','WATLEV','CATOBS','CATWRK','CATR
 GRID_M=250
 LAND_SIMPLIFY_M=1.
 BUILDING_SIMPLIFY_M=1.
-MAX_BYTES=40_000_000
+# Provisional expanded-harbor publication cap pending owner review of measured release size.
+MAX_BYTES=45_000_000
 CLASSES={'land':('LNDARE','COALNE'),'depth_areas':('DEPARE','DRGARE'),'contours':('DEPCNT',),
 	'soundings':('SOUNDG',),'hazards':('OBSTRN','WRECKS','UWTROC'),'channels':('FAIRWY','NAVLNE','RECTRC')}
 

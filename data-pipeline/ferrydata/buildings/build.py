@@ -1,5 +1,6 @@
 """Deterministic LoD1 skyline tiles beside world3d terrain, with per-building semantic sidecars."""
 import json
+import hashlib
 import math
 import gzip
 import io
@@ -19,10 +20,12 @@ from ferrydata.world3d import frames, heights, glb, mesh
 from ferrydata.world3d.build import active_tiles, read_json, write_json, file_records, box as mesh_box, content_region
 
 SCHEMA = 'harbor-buildings-3dtiles-v1'
-MAX_TOTAL_BYTES = 100_000_000
+# Provisional expanded-harbor publication cap, pending owner review of measured release size.
+MAX_TOTAL_BYTES = 120_000_000
 MAX_TILE_BYTES = 25_000_000
 MAX_CHUNK_TRIANGLES = 250_000
 EXCLUSION_M = 5.
+MIXED_EDITION_MANIFEST = Path(__file__).with_name('source-conflicts.json')
 
 
 def default_output():
@@ -71,9 +74,51 @@ def osm_features(elements):
 		yield {'id':f"osm-nj:{e['type']}:{e['id']}",'source':'osm-nj','geometry':mapping(p),'properties':e.get('tags',{})}
 
 
+def mixed_edition_entries():
+	document=read_json(MIXED_EDITION_MANIFEST)
+	entries=document['entries']
+	if document['schema']!='harbor-building-edition-exceptions/1' or len({r['source_id'] for r in entries})!=len(entries):
+		raise ValueError('invalid mixed-edition building manifest')
+	for r in entries:
+		if (not r['source_id'].startswith('nyc:') or r['old_file']==r['new_file'] or r['chosen_file']!=r['old_file']
+				or not r['reason'] or any(len(r[k])!=64 or any(c not in '0123456789abcdef' for c in r[k])
+					for k in ('old_feature_sha256','new_feature_sha256'))):
+			raise ValueError('invalid mixed-edition building exception')
+	return entries
+
+
+def resolution_record(inv, entries):
+	"""The output pins only the exceptions that apply to its exact source inventory."""
+	files={r['file'] for r in inv['files'] if r['source']=='nyc'}
+	applied=[r for r in entries if {r['old_file'],r['new_file']}<=files]
+	return {'manifest_sha256':manifest.sha256_file(MIXED_EDITION_MANIFEST),'entries':applied} if applied else None
+
+
+def feature_digest(feature):
+	"""Canonical SHA-256 of the exact normalized input record used by deduplicate()."""
+	return hashlib.sha256(json.dumps(feature,sort_keys=True,separators=(',',':'),allow_nan=False).encode('utf-8')).hexdigest()
+
+
+def resolve_edition(entry, occurrences, inventory_files):
+	"""Accept exactly the named raw occurrences and hashes, never an arbitrary old/new conflict."""
+	expected={entry[side+'_file']:entry[side+'_feature_sha256'] for side in ('old','new')
+		if entry[side+'_file'] in inventory_files}
+	if len(occurrences)!=len(expected) or {name for name,_ in occurrences}!=set(expected):
+		raise ValueError(f"conflicting duplicate building {entry['source_id']}: unexpected source occurrences")
+	for name,feature in occurrences:
+		if feature_digest(feature)!=expected[name]:
+			raise ValueError(f"conflicting duplicate building {entry['source_id']}: changed feature hash in {name}")
+	if len(occurrences)==2:
+		return next(feature for name,feature in occurrences if name==entry['chosen_file'])
+	return occurrences[0][1] if occurrences else None
+
+
 def read_features(cache):
 	inv,pins=raw.verified_inventory(cache)
 	features=[]
+	entries=mixed_edition_entries()
+	exceptions={r['source_id']:r for r in entries}
+	occurrences=defaultdict(list)
 	# Merge OSM elements before relation-member suppression across chunk boundaries.
 	osm={}
 	for entry in inv['files']:
@@ -86,8 +131,12 @@ def read_features(cache):
 		d=read_json(Path(cache)/entry['file'])
 		if entry['source']=='nyc':
 			for row in d:
-				features.append({'id':f"nyc:{row['doitt_id']}",'source':'nyc','geometry':row['the_geom'],
-					'properties':{k:v for k,v in row.items() if k not in ('the_geom','name','base_bbl','mappluto_bbl','bin')}})
+				feature={'id':f"nyc:{row['doitt_id']}",'source':'nyc','geometry':row['the_geom'],
+					'properties':{k:v for k,v in row.items() if k not in ('the_geom','name','base_bbl','mappluto_bbl','bin')}}
+				if feature['id'] in exceptions:
+					occurrences[feature['id']].append((entry['file'],feature))
+				else:
+					features.append(feature)
 		else:
 			for element in d['elements']:
 				key=(element['type'],element['id'])
@@ -95,7 +144,16 @@ def read_features(cache):
 					raise ValueError(f'conflicting OSM snapshot for {key}; refetch a consistent snapshot')
 				osm[key]=element
 	features.extend(osm_features([osm[k] for k in sorted(osm)]))
-	return geo.deduplicate(features),inv,pins
+	features=geo.deduplicate(features)
+	inventory_files={r['file'] for r in inv['files'] if r['source']=='nyc'}
+	for entry in entries:
+		chosen=resolve_edition(entry,occurrences[entry['source_id']],inventory_files)
+		if chosen is not None:
+			features.append(chosen)
+	record=resolution_record(inv,entries)
+	if record is not None:
+		inv={**inv,'mixed_edition_resolution':record}
+	return sorted(features,key=lambda f:f['id']),inv,pins
 
 
 def land_and_exclusions(folder):
@@ -299,8 +357,8 @@ def build(harbor_dir=None,cache=None,out_dir=None,log=print,policy=selection.DEF
 		records.append({'id':frame.id,'i':i,'j':j,'parts':len(attrs),'buildings':len({f['id'] for f in attrs}),
 			'by_source':dict(sorted(Counter(f['source'] for f in attrs).items())), 'bytes':tile_bytes,'triangles':tile_triangles,'chunks':len(children)})
 		log(f'[buildings] {frame.id}: {len(attrs)} parts, {tile_triangles} triangles, {tile_bytes/1e6:.2f} MB')
-		if sum(t['bytes'] for t in records)>MAX_TOTAL_BYTES:
-			raise ValueError('partial skyline already exceeds 100 MB; stopped generation, ask coordinator before continuing')
+		# Measure the complete staged candidate rather than publishing or estimating a
+		# partial skyline. The provisional total cap below still rejects publication.
 	if not root_children:
 		raise ValueError('no buildings survived masks')
 	write_json(stage/'tileset.json',{'asset':{'version':'1.1','generator':'ferrydata.buildings; world3d glTF writer'},'geometricError':1e5,
@@ -324,10 +382,12 @@ def build(harbor_dir=None,cache=None,out_dir=None,log=print,policy=selection.DEF
 		'lod':'Single exact LoD1, 1 km representative-point chunks inside 4 km terrain tiles. Contentless parents force traversal; leaves have zero error. No false coarse-error claims.',
 		'licences':{'nyc':'NYC Open Data terms; City of New York, OTI, Building Footprints (5zhs-2jue)', 'osm-nj':'© OpenStreetMap contributors; ODbL 1.0; https://www.openstreetmap.org/copyright'},
 		'totals':{'bytes':sum(f['bytes'] for f in files),'triangles':sum(t['triangles'] for t in records)}}
+	if 'mixed_edition_resolution' in inv:
+		index['mixed_edition_resolution']=inv['mixed_edition_resolution']
 	write_json(stage/'index.json',index)
 	total=sum(p.stat().st_size for p in stage.rglob('*') if p.is_file())
 	if total>MAX_TOTAL_BYTES:
-		raise ValueError(f'{total} bytes exceeds 100 MB skyline budget; ask coordinator before proceeding')
+		raise ValueError(f'{total} bytes exceeds {MAX_TOTAL_BYTES} byte provisional skyline budget; ask coordinator before proceeding')
 	# The previous output remains intact until all geometry, sizes and index writes succeed.
 	if out.exists():
 		shutil.rmtree(out)

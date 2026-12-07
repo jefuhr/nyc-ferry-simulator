@@ -3,6 +3,90 @@
 	"nyc_dataset": "5zhs-2jue",
 	"active": [
 		[
+			-5,
+			-2
+		],
+		[
+			-5,
+			-1
+		],
+		[
+			-5,
+			0
+		],
+		[
+			-5,
+			1
+		],
+		[
+			-5,
+			2
+		],
+		[
+			-5,
+			3
+		],
+		[
+			-5,
+			4
+		],
+		[
+			-4,
+			-2
+		],
+		[
+			-4,
+			-1
+		],
+		[
+			-4,
+			0
+		],
+		[
+			-4,
+			1
+		],
+		[
+			-4,
+			2
+		],
+		[
+			-4,
+			3
+		],
+		[
+			-4,
+			4
+		],
+		[
+			-3,
+			-2
+		],
+		[
+			-3,
+			-1
+		],
+		[
+			-3,
+			0
+		],
+		[
+			-3,
+			1
+		],
+		[
+			-3,
+			2
+		],
+		[
+			-3,
+			3
+		],
+		[
+			-3,
+			4
+		],
+		[
 			-2,
 			-2
 		],
@@ -21,6 +105,10 @@
 		[
 			-2,
 			3
+		],
+		[
+			-2,
+			4
 		],
 		[
 			-1,
@@ -95,6 +183,10 @@
 			3
 		],
 		[
+			2,
+			4
+		],
+		[
 			3,
 			-2
 		],
@@ -117,6 +209,10 @@
 		[
 			3,
 			3
+		],
+		[
+			3,
+			4
 		]
 	],
 	"files": [
@@ -464,6 +560,301 @@
 			"file": "nyc_3_3_0003.json",
 			"source": "nyc",
 			"rows": 2892
+		},
+		{
+			"file": "nyc_-5_-2_0000.json",
+			"source": "nyc",
+			"rows": 0
+		},
+		{
+			"file": "nyc_-5_-1_0000.json",
+			"source": "nyc",
+			"rows": 0
+		},
+		{
+			"file": "nyc_-5_0_0000.json",
+			"source": "nyc",
+			"rows": 0
+		},
+		{
+			"file": "nyc_-5_1_0000.json",
+			"source": "nyc",
+			"rows": 304
+		},
+		{
+			"file": "nyc_-5_2_0000.json",
+			"source": "nyc",
+			"rows": 0
+		},
+		{
+			"file": "nyc_-5_3_0000.json",
+			"source": "nyc",
+			"rows": 0
+		},
+		{
+			"file": "nyc_-5_4_0000.json",
+			"source": "nyc",
+			"rows": 0
+		},
+		{
+			"file": "nyc_-4_-2_0000.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-4_-2_0001.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-4_-2_0002.json",
+			"source": "nyc",
+			"rows": 1005
+		},
+		{
+			"file": "nyc_-4_-1_0000.json",
+			"source": "nyc",
+			"rows": 0
+		},
+		{
+			"file": "nyc_-4_0_0000.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-4_0_0001.json",
+			"source": "nyc",
+			"rows": 1095
+		},
+		{
+			"file": "nyc_-4_1_0000.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-4_1_0001.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-4_1_0002.json",
+			"source": "nyc",
+			"rows": 1135
+		},
+		{
+			"file": "nyc_-4_2_0000.json",
+			"source": "nyc",
+			"rows": 2140
+		},
+		{
+			"file": "nyc_-4_3_0000.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-4_3_0001.json",
+			"source": "nyc",
+			"rows": 413
+		},
+		{
+			"file": "nyc_-4_4_0000.json",
+			"source": "nyc",
+			"rows": 2231
+		},
+		{
+			"file": "nyc_-3_-2_0000.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_-2_0001.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_-2_0002.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_-2_0003.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_-2_0004.json",
+			"source": "nyc",
+			"rows": 523
+		},
+		{
+			"file": "nyc_-3_-1_0000.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_-1_0001.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_-1_0002.json",
+			"source": "nyc",
+			"rows": 466
+		},
+		{
+			"file": "nyc_-3_0_0000.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_0_0001.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_0_0002.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_0_0003.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_0_0004.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_0_0005.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_0_0006.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_0_0007.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_0_0008.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_0_0009.json",
+			"source": "nyc",
+			"rows": 270
+		},
+		{
+			"file": "nyc_-3_1_0000.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_1_0001.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_1_0002.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_1_0003.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_1_0004.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_1_0005.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_1_0006.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_1_0007.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_1_0008.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_1_0009.json",
+			"source": "nyc",
+			"rows": 817
+		},
+		{
+			"file": "nyc_-3_2_0000.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_-3_2_0001.json",
+			"source": "nyc",
+			"rows": 2556
+		},
+		{
+			"file": "nyc_-3_3_0000.json",
+			"source": "nyc",
+			"rows": 3
+		},
+		{
+			"file": "nyc_-3_4_0000.json",
+			"source": "nyc",
+			"rows": 2982
+		},
+		{
+			"file": "nyc_-2_4_0000.json",
+			"source": "nyc",
+			"rows": 311
+		},
+		{
+			"file": "nyc_2_4_0000.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_2_4_0001.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_2_4_0002.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_2_4_0003.json",
+			"source": "nyc",
+			"rows": 3957
+		},
+		{
+			"file": "nyc_3_4_0000.json",
+			"source": "nyc",
+			"rows": 5000
+		},
+		{
+			"file": "nyc_3_4_0001.json",
+			"source": "nyc",
+			"rows": 4272
 		},
 		{
 			"file": "geofabrik/new-jersey-latest.osm.pbf",
@@ -5469,5 +5860,123 @@
 			],
 			"failure": "request failed after 3 bounded attempts: download of https://overpass.private.coffee/api/interpreter?data=%5Bout%3Ajson%5D%5Btimeout%3A180%5D%3Barea%5B%22ISO3166-2%22%3D%22US-NJ%22%5D%5Badmin_level%3D4%5D-%3E.nj%3B%28way%5Bbuilding%5D%28area.nj%29%2840.69996119453086%2C-74.10966992238386%2C40.70897538428585%2C-74.09782502839468%29%3Brelation%5Bbuilding%5D%5Btype%3Dmultipolygon%5D%28area.nj%29%2840.69996119453086%2C-74.10966992238386%2C40.70897538428585%2C-74.09782502839468%29%3B%29%3Bout+geom%3B failed after 1 attempts: The read operation timed out"
 		}
-	}
+	},
+	"preserved_nyc_tiles": [
+		[
+			-2,
+			-2
+		],
+		[
+			-2,
+			-1
+		],
+		[
+			-2,
+			0
+		],
+		[
+			-2,
+			2
+		],
+		[
+			-2,
+			3
+		],
+		[
+			-1,
+			-2
+		],
+		[
+			-1,
+			-1
+		],
+		[
+			-1,
+			0
+		],
+		[
+			0,
+			-2
+		],
+		[
+			0,
+			-1
+		],
+		[
+			0,
+			0
+		],
+		[
+			0,
+			1
+		],
+		[
+			1,
+			-2
+		],
+		[
+			1,
+			-1
+		],
+		[
+			1,
+			0
+		],
+		[
+			1,
+			1
+		],
+		[
+			1,
+			3
+		],
+		[
+			2,
+			-2
+		],
+		[
+			2,
+			-1
+		],
+		[
+			2,
+			0
+		],
+		[
+			2,
+			1
+		],
+		[
+			2,
+			2
+		],
+		[
+			2,
+			3
+		],
+		[
+			3,
+			-2
+		],
+		[
+			3,
+			-1
+		],
+		[
+			3,
+			0
+		],
+		[
+			3,
+			1
+		],
+		[
+			3,
+			2
+		],
+		[
+			3,
+			3
+		]
+	]
 }
