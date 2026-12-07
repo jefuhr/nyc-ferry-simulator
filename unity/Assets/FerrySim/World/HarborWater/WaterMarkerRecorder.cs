@@ -33,14 +33,17 @@ namespace FerrySim.HarborWater
 			"CullScriptable", "Culling", "Shadows.RenderShadowMap", "RenderLoop.ScheduleDraw", "Batch.DrawInstanced",
 		};
 
-		/// <summary>Markers bound when their name contains one of these (script callbacks, render passes of the pieces).</summary>
+		/// <summary>
+		/// Markers bound when their name contains one of these (script callbacks, render passes of the pieces), in priority
+		/// order: each tier is bound before the next, so a broad tier cannot crowd out the pieces under study.
+		/// </summary>
 		public static readonly string[] Containing =
 		{
-			"SeaClipmap", "WakeRenderer", "HarborWaterPatch", "HarborSeaView", "TrafficView", "Radar", "Chartplotter", "Navigation",
-			"FerrySim.", "Water", "Wake", "Inl_", "DrawOpaque", "DrawTransparent", "Shadow",
+			"FerrySim.", "SeaClipmap", "WakeRenderer", "HarborWaterPatch", "HarborSeaView", "TrafficView", "Radar", "Chartplotter",
+			"Navigation", "Water", "Wake", "DrawOpaque", "DrawTransparent", "Inl_", "Shadow",
 		};
 
-		private const int MaxMarkers = 256;
+		private const int MaxMarkers = 384;
 		private static readonly int[] DiscoveryFrames = { 1, 300, 3000, 10000 };
 		private readonly List<ProfilerRecorder> _recorders = new List<ProfilerRecorder>();
 		private readonly List<MarkerTotals> _totals = new List<MarkerTotals>();
@@ -92,56 +95,58 @@ namespace FerrySim.HarborWater
 		{
 			var handles = new List<ProfilerRecorderHandle>();
 			ProfilerRecorderHandle.GetAvailable(handles);
-			foreach (var handle in handles)
+			for (var tier = 0; tier <= Containing.Length; tier++)
 			{
-				if (_recorders.Count >= MaxMarkers)
+				foreach (var handle in handles)
 				{
-					break;
+					var description = ProfilerRecorderHandle.GetDescription(handle);
+					if (_recorders.Count < MaxMarkers && !_bound.Contains(description.Name) && Tier(description.Name) == tier)
+					{
+						Bind(handle, description);
+					}
 				}
-
-				var description = ProfilerRecorderHandle.GetDescription(handle);
-				var name = description.Name;
-				if (_bound.Contains(name) || !Wanted(name))
-				{
-					continue;
-				}
-
-				var options = ProfilerRecorderOptions.Default | ProfilerRecorderOptions.StartImmediately;
-				if (!AllThreads(name))
-				{
-					options |= ProfilerRecorderOptions.CollectOnlyOnCurrentThread;
-				}
-
-				var recorder = new ProfilerRecorder(handle, 1, options);
-				if (!recorder.Valid)
-				{
-					recorder.Dispose();
-					continue;
-				}
-
-				_bound.Add(name);
-				_recorders.Add(recorder);
-				_totals.Add(new MarkerTotals(name));
-				_units.Add(description.UnitType.ToString());
 			}
 		}
 
-		private static bool Wanted(string name)
+		private void Bind(ProfilerRecorderHandle handle, ProfilerRecorderDescription description)
+		{
+			var name = description.Name;
+			var options = ProfilerRecorderOptions.Default | ProfilerRecorderOptions.StartImmediately;
+			if (!AllThreads(name))
+			{
+				options |= ProfilerRecorderOptions.CollectOnlyOnCurrentThread;
+			}
+
+			var recorder = new ProfilerRecorder(handle, 1, options);
+			if (!recorder.Valid)
+			{
+				recorder.Dispose();
+				return;
+			}
+
+			_bound.Add(name);
+			_recorders.Add(recorder);
+			_totals.Add(new MarkerTotals(name));
+			_units.Add(description.UnitType.ToString());
+		}
+
+		/// <summary>0 for an exact name, 1 + the index of the first <see cref="Containing"/> part it holds, or -1 for none.</summary>
+		public static int Tier(string name)
 		{
 			if (Array.IndexOf(Exact, name) >= 0)
 			{
-				return true;
+				return 0;
 			}
 
-			foreach (var part in Containing)
+			for (var i = 0; i < Containing.Length; i++)
 			{
-				if (name.IndexOf(part, StringComparison.Ordinal) >= 0)
+				if (name.IndexOf(Containing[i], StringComparison.Ordinal) >= 0)
 				{
-					return true;
+					return i + 1;
 				}
 			}
 
-			return false;
+			return -1;
 		}
 
 		private static bool AllThreads(string name) =>

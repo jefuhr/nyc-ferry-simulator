@@ -73,6 +73,20 @@ namespace FerrySim.HarborWater.Tests
 		}
 
 		[Test]
+		public void MarkerTiers_BindThePiecesUnderStudyBeforeBroadRenderMarkers()
+		{
+			// The first run bound 256 broad render markers before any FerrySim one; the pieces must come first.
+			Assert.That(WaterMarkerRecorder.Tier("FerrySim.HarborWater.PatchUpdate"), Is.EqualTo(0));
+			Assert.That(WaterMarkerRecorder.Tier("FerrySim.Sea.Clipmap"), Is.EqualTo(0));
+			Assert.That(WaterMarkerRecorder.Tier("FerrySim.Chartplotter.Something"), Is.EqualTo(1));
+			var patchCallback = WaterMarkerRecorder.Tier("HarborWaterPatch.LateUpdate()");
+			var render = WaterMarkerRecorder.Tier("Inl_UniversalRenderPipeline.RenderSingleCameraInternal: Main Camera");
+			Assert.That(patchCallback, Is.GreaterThan(0));
+			Assert.That(render, Is.GreaterThan(patchCallback));
+			Assert.That(WaterMarkerRecorder.Tier("Loading.ReadObject"), Is.EqualTo(-1));
+		}
+
+		[Test]
 		public void Roughness_IsZeroedOnlyWhenSwitchedOff_OnTheMaterialGiven()
 		{
 			var shader = Shader.Find("FerrySim/Water");
