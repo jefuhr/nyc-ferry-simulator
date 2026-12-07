@@ -121,6 +121,56 @@ namespace FerrySim.HarborWater.Tests
 		}
 
 		[UnityTest]
+		public IEnumerator OriginShift_LeavesHeldWaterInPlace_WithoutAnUpload()
+		{
+			// The tide schedule holds a patch's vertices between refreshes; a floating-origin shift moves only the anchored
+			// transform, so the held water must land on the same earth points on the next frame with no upload at all.
+			var service = Synthetic();
+			var root = new GameObject("water-playmode-origin-shift");
+			var geo = root.AddComponent<CesiumGeoreference>();
+			var origin = LocalTangentPlane.World.ToGeodetic(200, 200);
+			geo.SetOriginLongitudeLatitudeHeight(origin.LongitudeDegrees, origin.LatitudeDegrees, -32);
+			try
+			{
+				var child = new GameObject("water-patch");
+				child.transform.SetParent(root.transform, false);
+				var patch = child.AddComponent<HarborWaterPatch>();
+				patch.Configure(service, 0, 0, 2, 2, null);
+				patch.UpdateWater(100);
+				patch.UpdateWater(100.5);
+				var uploads = patch.Uploads;
+				var held = new Vector3[patch.NodeCount];
+				for (var i = 0; i < held.Length; i++) held[i] = patch.Vertices[i];
+				foreach (var shift in new[] { 120.0, -300.0, 0.0 })
+				{
+					var shifted = LocalTangentPlane.World.ToGeodetic(200 + shift, 200 - shift);
+					geo.SetOriginLongitudeLatitudeHeight(shifted.LongitudeDegrees, shifted.LatitudeDegrees, -32 + shift / 100);
+					yield return null;
+					patch.UpdateWater(100.5);
+					for (var i = 0; i < patch.NodeCount; i++)
+					{
+						Assert.That(patch.Vertices[i], Is.EqualTo(held[i]));
+						var actual = geo.TransformUnityPositionToEarthCenteredEarthFixed((double3)(float3)child.transform.TransformPoint(patch.Vertices[i]));
+						Assert.That(math.distance(actual, patch.Frame.ToEcef(patch.Vertices[i])), Is.LessThan(.001), "shift " + shift);
+						var llh = CesiumWgs84Ellipsoid.EarthCenteredEarthFixedToLongitudeLatitudeHeight(actual);
+						var ne = LocalTangentPlane.World.ToLocal(new GeodeticPosition(llh.y, llh.x));
+						var north = Math.Round(ne.North / HarborWaterPatch.Spacing) * HarborWaterPatch.Spacing;
+						var east = Math.Round(ne.East / HarborWaterPatch.Spacing) * HarborWaterPatch.Spacing;
+						Assert.That(llh.z, Is.EqualTo(service.EllipsoidalHeight(north, east, 100.5)).Within(HarborWaterPatch.TideErrorBound + .001), "shift " + shift);
+					}
+				}
+
+				Assert.That(patch.Uploads, Is.EqualTo(uploads), "an origin shift needs no vertex upload");
+			}
+			finally
+			{
+				UnityEngine.Object.Destroy(root);
+			}
+
+			yield return null;
+		}
+
+		[UnityTest]
 		public IEnumerator PatchTideSwitch_HoldsTheBakedHeights_OnlyWhenTheBenchmarkAsks()
 		{
 			// Diagnostic only: with patch-tide off the patches skip their per-frame vertex update, so its cost can be measured.
