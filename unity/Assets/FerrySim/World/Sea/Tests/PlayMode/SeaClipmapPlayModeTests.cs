@@ -263,8 +263,144 @@ namespace FerrySim.World.Sea.Tests
 			yield return null;
 		}
 
+		[UnityTest]
+		public IEnumerator ShipPatch_FollowsTheShip_DrawsInsteadOfTheClipmapUnderIt_AndIsGoneWithoutAShip()
+		{
+			var sea = new SyntheticSea { Time = 600 };
+			_clipmap.Source = sea;
+			const double shipNorth = CameraNorth + 41.3, shipEast = CameraEast - 17.8;
+			_clipmap.UpdateSea(CameraNorth, CameraEast, true, shipNorth, shipEast);
+			Assert.That(_clipmap.Drawing, Is.True);
+			Assert.That(_clipmap.ShipPatchDrawing, Is.True);
+			Assert.That(_clipmap.ShipPatchRenderer.enabled, Is.True);
+			Assert.That(_clipmap.ShipPatchRenderer.transform.parent, Is.SameAs(_clipmap.transform), "drawn in the clipmap's object space");
+			Assert.That(_clipmap.ShipPatchRenderer.gameObject.layer, Is.EqualTo(WorldLayers.Water));
+			SeaShipPatch.BuildDrawn(out var drawnVertices, out var drawnTriangles);
+			Assert.That(_clipmap.ShipPatchMesh.vertexCount, Is.EqualTo(drawnVertices.Length), "the drawn mesh, corners dropped and ordered for the GPU");
+			Assert.That(_clipmap.ShipPatchMesh.GetIndexCount(0), Is.EqualTo((uint)drawnTriangles.Length));
+			var block = new MaterialPropertyBlock();
+			_clipmap.ShipPatchRenderer.GetPropertyBlock(block);
+			Assert.That(block.GetVector(WaterRendererFrame.FlagsId), Is.EqualTo(new Vector4(1, 0, 1, 1)), "a clipmap renderer, the own-ship patch");
+			_clipmap.GetComponent<MeshRenderer>().GetPropertyBlock(block);
+			Assert.That(block.GetVector(WaterRendererFrame.FlagsId), Is.EqualTo(new Vector4(1, 0, 1, 0)), "the clipmap itself");
+
+			// The centre on the half-metre lattice nearest the ship in the clipmap's object space; the shader gets the ship.
+			var rel = new Vector2((float)(shipEast - _clipmap.CenterEast), (float)(shipNorth - _clipmap.CenterNorth));
+			var c = _clipmap.State.ClipInverse;
+			var local = new Vector2(c.x * rel.x + c.y * rel.y, c.z * rel.x + c.w * rel.y);
+			Assert.That(_clipmap.ShipPatchCentre, Is.EqualTo(SeaShipPatch.Centre(local)));
+			var patch = Shader.GetGlobalVector(SeaShaderState.PatchId);
+			Assert.That(patch.x, Is.EqualTo(_clipmap.ShipPatchCentre.x));
+			Assert.That(patch.y, Is.EqualTo(_clipmap.ShipPatchCentre.y));
+			Assert.That(patch.z, Is.EqualTo(rel.x).Within(1e-4f));
+			Assert.That(patch.w, Is.EqualTo(rel.y).Within(1e-4f));
+			Assert.That(Shader.GetGlobalVector(SeaShaderState.PatchShapeId), Is.EqualTo(SeaShipPatch.Shape));
+
+			// The patch at the ship lands on the world point the ship is at.
+			var centreWorld = Ecef(_clipmap.ShipPatchRenderer.transform, new Vector3(local.x, 0f, local.y));
+			_clipmap.Frame.ToWorld(local.x, local.y, out var east, out var north);
+			Assert.That(north, Is.EqualTo(shipNorth).Within(0.01));
+			Assert.That(east, Is.EqualTo(shipEast).Within(0.01));
+			Assert.That(math.distance(centreWorld, Ecef(_clipmap.transform, new Vector3(local.x, 0f, local.y))), Is.LessThan(1e-3));
+
+			// No own ship (the slice, a free camera with no hull, before a run starts): no patch, in the shader too.
+			_clipmap.UpdateSea(CameraNorth, CameraEast);
+			Assert.That(_clipmap.ShipPatchDrawing, Is.False);
+			Assert.That(_clipmap.ShipPatchRenderer.enabled, Is.False);
+			Assert.That(Shader.GetGlobalVector(SeaShaderState.PatchShapeId), Is.EqualTo(Vector4.zero));
+
+			// A ship beyond the clipmap's full waves, or not a number: no patch.
+			_clipmap.UpdateSea(CameraNorth, CameraEast, true, CameraNorth + 390, CameraEast);
+			Assert.That(_clipmap.ShipPatchDrawing, Is.False);
+			_clipmap.UpdateSea(CameraNorth, CameraEast, true, double.NaN, CameraEast);
+			Assert.That(_clipmap.ShipPatchDrawing, Is.False);
+
+			// Calm air and no wake: nothing draws, the patch neither.
+			_clipmap.UpdateSea(CameraNorth, CameraEast, true, shipNorth, shipEast);
+			Assert.That(_clipmap.ShipPatchDrawing, Is.True);
+			_clipmap.Source = null;
+			_clipmap.UpdateSea(CameraNorth, CameraEast, true, shipNorth, shipEast);
+			Assert.That(_clipmap.ShipPatchDrawing, Is.False);
+			Assert.That(_clipmap.ShipPatchRenderer.enabled, Is.False);
+			Assert.That(Shader.GetGlobalVector(SeaShaderState.PatchShapeId), Is.EqualTo(Vector4.zero));
+
+			// The camera-following path carries the own ship it is given, and stops when it is cleared.
+			_clipmap.Source = sea;
+			_clipmap.FollowsCamera = true;
+			var cameraObject = new GameObject("patch camera");
+			cameraObject.transform.SetParent(_root.transform, false);
+			var camera = cameraObject.AddComponent<Camera>();
+			camera.enabled = false;
+			cameraObject.transform.position = _geo.transform.TransformPoint((Vector3)(float3)_geo.TransformEarthCenteredEarthFixedPositionToUnity(WaterFrame.Ecef(CameraNorth, CameraEast, 0)));
+			_clipmap.ViewCamera = camera;
+			_clipmap.SetOwnShip(shipNorth, shipEast);
+			yield return null;
+			Assert.That(_clipmap.ShipPatchDrawing, Is.True);
+			_clipmap.ClearOwnShip();
+			yield return null;
+			Assert.That(_clipmap.ShipPatchDrawing, Is.False);
+		}
+
+		[UnityTest]
+		public IEnumerator ShipPatch_StaysPutThroughAnOriginShift()
+		{
+			_clipmap.Source = new SyntheticSea { Time = 600 };
+			const double shipNorth = CameraNorth + 75.2, shipEast = CameraEast + 3.3;
+			_clipmap.UpdateSea(CameraNorth, CameraEast, true, shipNorth, shipEast);
+			yield return null;
+			_clipmap.UpdateSea(CameraNorth, CameraEast, true, shipNorth, shipEast);
+			var centre = _clipmap.ShipPatchCentre;
+			var patch = Shader.GetGlobalVector(SeaShaderState.PatchId);
+			var corner = new Vector3(centre.x + SeaShipPatch.HalfSize, 0f, centre.y - SeaShipPatch.HalfSize);
+			var before = Ecef(_clipmap.ShipPatchRenderer.transform, corner);
+
+			var driver = new GameObject("origin driver");
+			driver.transform.SetParent(_root.transform, false);
+			var anchor = driver.AddComponent<CesiumGlobeAnchor>();
+			var shift = driver.AddComponent<HarborOriginShift>();
+			anchor.positionGlobeFixed = WaterFrame.Ecef(CameraNorth + 150, CameraEast, -32);
+			shift.Configure(_geo, anchor, 100);
+			Assert.That(shift.Advance(), Is.True, "the origin moved");
+			yield return null;
+			_clipmap.UpdateSea(CameraNorth, CameraEast, true, shipNorth, shipEast);
+			Assert.That(_clipmap.SnapCount, Is.Zero);
+			Assert.That(_clipmap.ShipPatchCentre, Is.EqualTo(centre), "the patch's grid does not move with the Unity origin");
+			Assert.That(Shader.GetGlobalVector(SeaShaderState.PatchId), Is.EqualTo(patch));
+			Assert.That(math.distance(Ecef(_clipmap.ShipPatchRenderer.transform, corner), before), Is.LessThan(0.002), "the patch stays put in the world");
+		}
+
+		[UnityTest]
+		public IEnumerator ShipPatchUpdates_DoNotAllocate_Over300Frames()
+		{
+			_time = 1000.0;
+			_north = CameraNorth;
+			var core = SeaFixtures.CoreSea(-19000, 7000, 16, 10, out _);
+			_clipmap.Source = new WindSeaComponentSource(core, -19000, 7000, 250, () => _time);
+			_withShip = true;
+			try
+			{
+				Frames(20);
+				CalibrateAllocationRecorder();
+				var snapsBefore = _clipmap.SnapCount;
+				var recorder = BeginAllocations();
+				Frames(300);
+				var allocations = EndAllocations(recorder);
+				Debug.Log($"Sea clipmap with the own-ship patch: 300 frames, {_clipmap.SnapCount - snapsBefore} snaps, {allocations} GC.Alloc samples, last update {_clipmap.LastUpdateMilliseconds:F3} ms");
+				Assert.That(_clipmap.SnapCount - snapsBefore, Is.GreaterThan(50));
+				Assert.That(_clipmap.ShipPatchDrawing, Is.True);
+				Assert.That(allocations, Is.Zero, "calibrated main-thread GC.Alloc samples");
+			}
+			finally
+			{
+				_withShip = false;
+			}
+
+			yield return null;
+		}
+
 		private double _time;
 		private double _north;
+		private bool _withShip;
 
 		[UnityTest]
 		public IEnumerator ClipmapUpdatesAndSourceUploads_DoNotAllocate_Over300Frames()
@@ -303,7 +439,16 @@ namespace FerrySim.World.Sea.Tests
 			{
 				_time += 1.0 / 60.0;
 				_north += 3.1;
-				_clipmap.UpdateSea(_north, CameraEast + 0.7 * (_north - CameraNorth));
+				var east = CameraEast + 0.7 * (_north - CameraNorth);
+				if (_withShip)
+				{
+					// The ship 75 m ahead of a chase camera, turning slowly.
+					_clipmap.UpdateSea(_north, east, true, _north + 75 * Math.Cos(i * 0.01), east + 75 * Math.Sin(i * 0.01));
+				}
+				else
+				{
+					_clipmap.UpdateSea(_north, east);
+				}
 				_west.UpdateWater(_time);
 				_east.UpdateWater(_time);
 			}
