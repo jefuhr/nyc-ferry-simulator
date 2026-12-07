@@ -16,6 +16,30 @@ scripts/release.sh --allow-dirty
 
 The script acquires `heavy.lock` before `unity.lock` for every Unity invocation, including preflight and the installed-player smoke, and releases both between steps. Other heavy packaging steps take `heavy.lock` alone. **Do not wrap `release.sh` in `heavy.lock`: BSD `lockf` is not reentrant and a second acquisition deadlocks.** Internally locking harbor, harbor-environment and traffic builders are not called by this script and must never be enclosed in an outer heavy lock.
 
+## Larger harbor rebuilt from raw (issue #11, December 7, 2026)
+
+The harbor half of the v0.5 exception below is retired. The original raw inputs were restored from the archive and the harbor was rebuilt from them on the larger grid (53 active tiles, 25 landings). The October 22 transit feed pin is unchanged and already holds stop 88. The three raw-to-contact tests listed below pass on the rebuilt data.
+
+The slice (`lower-east-river/`) is not rebuilt in this revision. It is still built and tested as the snapshot below.
+
+Payload roots under `data/processed/harbor/`, as built. The manifest digest is computed as described in the next section.
+
+| Root | Files | Logical bytes | Pack digest | Directory manifest SHA-256 |
+|---|---:|---:|---|---|
+| `3dtiles/` | 1,804 | 314,714,964 | | `7347ebf44f6e73921364af16dbb143aee333d8764684b20ececa534cfa13be81` |
+| `3dtiles-buildings/` | 629 | 118,852,045 | `db147bcb3a9d543de14900dbd9975c7b1587825e7f1f27e33615c85a52c4352d` | `123747d90657a72dd2375b960758c4ed0fcf21c1ff868140f6e601f0d8ce5d08` |
+| `env/` | 195 | 160,878,587 | | `5987c0939d9a33f5d73c71434cfd5bf79634cb11a57094eee0bf395c07460f70` |
+| `runtime/` | 10 | 8,094,268 | `08d0ec020560978ae476c50534fa5f780ab71feb343ac06f2682b8ebf3a1e7fc` | `96fa0a5d18a545008c7e7412576a437b57a2c269350894e95db58e330b46ad64` |
+| `chart/` | 10 | 43,125,564 | `32b0732a16535ab7694f30a54276c62bf81cd4d7ff5fb71da50cd54f8027b207` | `f67791633114761156eb0d3a334f96175be2200a1cfeb342f1e0f372af76c66c` |
+| `sea/` | 5 | 709,456 | `00457fd92652366a7ef7cdf06e16619a735f8bd04e7f70d8912903929cd80dcd` | `6833c71590f4560be55448a20ec715fe762849d7f6d7a2ab8bcc7388e2196e6e` |
+| `traffic/` | 168 | 260,399,738 | | `2fe84edf79dc5dc3042a13ecf20040be1cb2386218ea50c7e7f1d1ddc7cdc474` |
+
+Build order: AIS, harbor tiles, the operational depth floor (`ferrydata.harbor_landings candidate`, then adoption), terrain, the runtime pack, the sea pack (`ferrydata.sea --depth-source <adopted depth> build`), the skyline, the chart. The depth floor comes before the runtime pack; without it, earlier berths lose availability. The adopted depth digest is `4d6f24eb5f61585b4793a86dc8776cd82eb0113d08c91049956d31f722dedce1`.
+
+Compared with v0.5: all 29 earlier depth grids are byte-identical; 26 of 29 earlier skyline tiles are byte-identical, and five building files in the other three differ in height by at most 0.546 mm where a new neighbouring tile now supplies the geoid sample on the shared edge. One building (`nyc:1306329`) was edited by the city between the October and December downloads; `data-pipeline/ferrydata/buildings/source-conflicts.json` pins the October footprint for it on both sides of the tile edge.
+
+**Size limits are not settled.** The skyline limit (120,000,000 bytes) and the chart limit (45,000,000 bytes) are provisional. A measurement build of this revision produced a 583,906,246-byte Mac disk image and a 526,643,926-byte Windows zip, both above the 500,000,000-byte download limit, so `scripts/release.sh` refuses this revision until the owner sets new limits or the payload is reduced.
+
 ## v0.5 processed-data exception (approved December 3, 2026)
 
 For this revision only, Juliet approved using the existing November 11, 2026 processed-data snapshot instead of requiring a fresh rebuild from raw sources. Build and check the revision against those exact bytes. The snapshot contains 2,657 regular files (1,141,557,441 logical bytes) under `data/processed/`; its AIS and slice directories were prepared November 10, and the harbor directory November 11.
