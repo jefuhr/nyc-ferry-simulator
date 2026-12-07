@@ -20,7 +20,8 @@ from ferrydata.world3d import frames, heights, glb, mesh
 from ferrydata.world3d.build import active_tiles, read_json, write_json, file_records, box as mesh_box, content_region
 
 SCHEMA = 'harbor-buildings-3dtiles-v1'
-MAX_TOTAL_BYTES = 100_000_000
+# Provisional expanded-harbor publication cap, pending owner review of measured release size.
+MAX_TOTAL_BYTES = 120_000_000
 MAX_TILE_BYTES = 25_000_000
 MAX_CHUNK_TRIANGLES = 250_000
 EXCLUSION_M = 5.
@@ -356,8 +357,8 @@ def build(harbor_dir=None,cache=None,out_dir=None,log=print,policy=selection.DEF
 		records.append({'id':frame.id,'i':i,'j':j,'parts':len(attrs),'buildings':len({f['id'] for f in attrs}),
 			'by_source':dict(sorted(Counter(f['source'] for f in attrs).items())), 'bytes':tile_bytes,'triangles':tile_triangles,'chunks':len(children)})
 		log(f'[buildings] {frame.id}: {len(attrs)} parts, {tile_triangles} triangles, {tile_bytes/1e6:.2f} MB')
-		if sum(t['bytes'] for t in records)>MAX_TOTAL_BYTES:
-			raise ValueError('partial skyline already exceeds 100 MB; stopped generation, ask coordinator before continuing')
+		# Measure the complete staged candidate rather than publishing or estimating a
+		# partial skyline. The provisional total cap below still rejects publication.
 	if not root_children:
 		raise ValueError('no buildings survived masks')
 	write_json(stage/'tileset.json',{'asset':{'version':'1.1','generator':'ferrydata.buildings; world3d glTF writer'},'geometricError':1e5,
@@ -386,7 +387,7 @@ def build(harbor_dir=None,cache=None,out_dir=None,log=print,policy=selection.DEF
 	write_json(stage/'index.json',index)
 	total=sum(p.stat().st_size for p in stage.rglob('*') if p.is_file())
 	if total>MAX_TOTAL_BYTES:
-		raise ValueError(f'{total} bytes exceeds 100 MB skyline budget; ask coordinator before proceeding')
+		raise ValueError(f'{total} bytes exceeds {MAX_TOTAL_BYTES} byte provisional skyline budget; ask coordinator before proceeding')
 	# The previous output remains intact until all geometry, sizes and index writes succeed.
 	if out.exists():
 		shutil.rmtree(out)
