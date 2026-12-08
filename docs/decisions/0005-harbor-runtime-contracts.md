@@ -2,6 +2,8 @@
 
 **Status:** accepted (2026-10-26)
 
+**Amended by 0006 (2026-12-06):** the water section's 1 cm and 2 cm rules apply to the still water; waves and wakes are covered there.
+
 ## Context
 
 Wave 3a delivered the harbor's data products. The harbor runtime export (`data-pipeline/ferrydata/harbor_runtime`) gives aids, physical bridge groups, closed landing barges, a canonical geoid lattice and query footprints. The skyline pipeline (`data-pipeline/ferrydata/buildings`) gives a second local 3D Tiles set. The readiness spikes measured the open questions in a development player on the Mac mini and Romeo, with identical results on both:

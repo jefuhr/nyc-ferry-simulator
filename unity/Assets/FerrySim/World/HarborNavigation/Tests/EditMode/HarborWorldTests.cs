@@ -99,6 +99,88 @@ namespace FerrySim.World.HarborNavigation.Tests
 			Assert.That(count, Is.Zero, "changing water, labels, palette, camera visibility and resident queries");
 		}
 
+		[Test] public void BoundaryAidsInFrozenLatticeMarginAreOmittedWithoutChangingPack()
+		{
+			var aids = new[] {
+				Aid("0226022294660032", 100, -10), Aid("02260222946E0032", 200, -10),
+				Aid("on-edge", 500, 250)
+			};
+			var pack = RebuildForAids(aids);
+			_world.Build(pack, _geo, new SpatialWater(), null);
+			Assert.That(_world.BoundaryAidsOmitted, Is.EqualTo(2));
+			Assert.That(_world.OmittedAidIds, Is.EqualTo(new[] { aids[0].Id, aids[1].Id }));
+			Assert.That(_world.Aids.Count, Is.EqualTo(1));
+			Assert.That(_world.Aids[0].Source, Is.SameAs(aids[2]));
+			Assert.That(pack.Aids.Count, Is.EqualTo(3));
+		}
+
+		[Test] public void NewBoundaryAidIsOmitted_AndAnOldBoundaryIdInsideCoverageIsRendered()
+		{
+			var aids = new[] { Aid("new-west", 100, -1), Aid("new-north", 501, 250),
+				Aid("new-south", -1, 100), Aid("new-east", 300, 501),
+				Aid("0226022294660032", 100, 100) };
+			var pack = RebuildForAids(aids);
+			_world.Build(pack, _geo, new SpatialWater(), null);
+			Assert.That(_world.BoundaryAidsOmitted, Is.EqualTo(4));
+			Assert.That(_world.OmittedAidIds, Is.EqualTo(new[] { aids[0].Id, aids[1].Id, aids[2].Id, aids[3].Id }));
+			Assert.That(_world.Aids.Count, Is.EqualTo(1));
+			Assert.That(_world.Aids[0].Source, Is.SameAs(aids[4]));
+		}
+
+		[Test] public void InsideLatticeMaskedHoleStillFailsRatherThanOmittingAid()
+		{
+			var pack = RebuildForAids(new[] { Aid("masked-hole", 100, 300) });
+			var exception = Assert.Throws<ArgumentException>(() => _world.Build(pack, _geo, new SpatialWater(), null));
+			Assert.That(exception.Message, Does.Contain("masked-hole"));
+			Assert.That(_world.BoundaryAidsOmitted, Is.Zero);
+			Assert.That(_world.OmittedAidIds, Is.Empty);
+		}
+
+		[TestCase(100, 5000)] // Review finding 7: 4500 m beyond the east edge.
+		[TestCase(100, 750.01)]
+		[TestCase(100, -250.01)]
+		[TestCase(750.01, 100)]
+		[TestCase(-250.01, 100)]
+		[TestCase(750.01, 750)]
+		[TestCase(double.NaN, 100)]
+		[TestCase(100, double.NaN)]
+		[TestCase(double.PositiveInfinity, 100)]
+		[TestCase(100, double.NegativeInfinity)]
+		public void AidBeyondTileMarginOrNonfinitePositionIsADataFault(double north, double east)
+		{
+			var pack = RebuildForAids(new[] { Aid("bad-position", north, east) });
+			var exception = Assert.Throws<ArgumentException>(() => _world.Build(pack, _geo, new SpatialWater(), null));
+			Assert.That(exception.Message, Does.Contain("bad-position"));
+			Assert.That(_world.BoundaryAidsOmitted, Is.Zero);
+			Assert.That(_world.OmittedAidIds, Is.Empty);
+		}
+
+		[TestCase(100, 750)]
+		[TestCase(100, -250)]
+		[TestCase(750, 100)]
+		[TestCase(-250, 100)]
+		[TestCase(750, 750)] // The exporter grows its square on both axes, including the corner.
+		public void AidExactlyAtInclusiveTileMarginIsOmitted(double north, double east)
+		{
+			var aid = Aid("margin-edge", north, east);
+			var pack = RebuildForAids(new[] { aid });
+			_world.Build(pack, _geo, new SpatialWater(), null);
+			Assert.That(_world.OmittedAidIds, Is.EqualTo(new[] { aid.Id }));
+			Assert.That(_world.BoundaryAidsOmitted, Is.EqualTo(1));
+			Assert.That(_world.Aids, Is.Empty);
+		}
+
+		private static HarborAid Aid(string id, double north, double east) =>
+			new HarborAid("enc:" + id, id, new FerrySim.Core.Contracts.HorizontalVector(north, east), HarborValue.Null);
+
+		private HarborRuntimePack RebuildForAids(HarborAid[] aids)
+		{
+			UnityEngine.Object.DestroyImmediate(_world);
+			_world = _root.AddComponent<HarborNavigationWorld>();
+			return new HarborRuntimePack("fixture", "", "", aids, Array.Empty<HarborBridge>(), Array.Empty<HarborStop>(), Array.Empty<HarborBarge>(),
+				_pack.Geoid, _pack.Coverage, Array.Empty<HarborFootprint>(), HarborValue.Null, "[]");
+		}
+
 		[Test] public void BoundarySpansKeepEvidenceAndQueriesWithoutExtrapolatedDatum()
 		{
 			UnityEngine.Object.DestroyImmediate(_world);

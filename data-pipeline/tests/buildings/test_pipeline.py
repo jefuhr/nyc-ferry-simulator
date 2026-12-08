@@ -60,6 +60,22 @@ def test_writer_validation_repeat_and_corruption(inputs,tmp_path):
 	assert not validate(h,c,a)['passed']
 
 
+def test_expanded_skyline_budget_retains_complete_previous_output(inputs,tmp_path,monkeypatch):
+	from ferrydata.buildings import build as pipeline
+	assert pipeline.MAX_TOTAL_BYTES == 120_000_000
+	h,c=inputs
+	out=tmp_path/'out'
+	build(h,c,out,log=lambda _:None)
+	before=digest(out)
+	monkeypatch.setattr(pipeline,'MAX_TOTAL_BYTES',1)
+	with pytest.raises(ValueError,match='exceeds 1 byte skyline budget'):
+		build(h,c,out,log=lambda _:None)
+	# The full candidate's measured total is available, but it is not published.
+	stage=out.with_name(out.name+'.building')
+	assert len(read_json(stage/'index.json')['tiles'])==2
+	assert digest(out)==before
+
+
 def test_raw_hash_mismatch_fails_before_build(inputs,tmp_path):
 	h,c=inputs
 	(c/'nyc.json').write_text('[]')

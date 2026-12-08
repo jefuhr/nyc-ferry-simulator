@@ -202,7 +202,7 @@ def seabed_bins(station_ids):
 
 
 def gauge_ids(listed):
-	"""The slice's rule for gauges, over the harbor's: the region's named gauges (The Battery first), then any other
+	"""The slice's rule for gauges, over the harbor's: the region's named gauges (The Battery first, plus Sandy Hook and North Channel), then any other
 	gauge a tile lists, in id order. NAVD88 is checked when the day is built."""
 	named = list(tiles.extent().water_level_stations)
 	return named + sorted(g['id'] for g in listed if g['id'] not in named)
@@ -229,6 +229,9 @@ def build(days, log=print):
 			water_stations.append(station)
 		else:
 			skipped_datums.append(f'Water gauge {station_id} ({station["name"]}) omitted: no NAVD88 datum; no datum substitution.')
+	from ferrydata.environment import water_blend
+	current_catalogue = json.loads(tiles._cached(coops.SOURCE, "stations_currentpredictions.json").read_text())["stations"]
+	tide_rule = water_blend.harbor_rule(current_catalogue, water_stations)
 	log(f'[build] harbor depth: {len(active)} tile grids of {CELL_M:g} m cells', flush=True)
 	depth_manifest, depth_stats = build_depth(root, env / 'depth', CELL_M, log)
 	depth_hash = pack.read_digest(env / 'depth')
@@ -276,6 +279,9 @@ def build(days, log=print):
 				stats['water_levels'][station['id']] = water_stats
 		if not station_metadata['water_level_stations'] or station_metadata['water_level_stations'][0]['id'] != '8518750':
 			raise ValueError(f'{day}: required reference water gauge The Battery is unavailable')
+		missing_south = {'8531680', '8517201'} - {s['id'] for s in station_metadata['water_level_stations']}
+		if missing_south:
+			raise ValueError(f'{day}: required southern water gauges unavailable: {sorted(missing_south)}')
 		for station_id in WIND_ORDER:
 			station = inputs.station(station_id)
 			metadata, wind, station_notes, wind_stats = inputs.wind(station, day, week)
@@ -290,7 +296,7 @@ def build(days, log=print):
 				break
 		if not station_metadata['wind_stations']:
 			notes.append('No wind station has valid observations for this day; empty wind.csv represents still air in the core coverage report.')
-		metadata = pack.write_day(root=env, region=REGION, day=day, depth_digest=depth_hash, **station_metadata, **rows, notes=notes)
+		metadata = pack.write_day(root=env, region=REGION, day=day, depth_digest=depth_hash, **station_metadata, **rows, notes=notes, water_level_blend=tide_rule)
 		day_hash = pack.read_digest(env / 'days' / day)
 		daily[day] = dict(digest=day_hash, **stats, notes=metadata['notes'])
 		log(f'  day digest {day_hash}', flush=True)

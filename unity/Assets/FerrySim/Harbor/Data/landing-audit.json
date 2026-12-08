@@ -1,48 +1,48 @@
 {
 	"schema": "ferrysim-harbor-landing-audit/1",
 	"source": "python -m ferrydata.harbor_landings matrix on the adopted harbor environment packs (data-pipeline/ferrydata/harbor_landings/README.md)",
-	"depth_digest": "b58ed9ef82109126c6ed6bfc7243754f4c6578fc6b16706efcea77b59aaa9eaa",
+	"depth_digest": "4d6f24eb5f61585b4793a86dc8776cd82eb0113d08c91049956d31f722dedce1",
 	"matrix_provenance": {
-		"contacts_sha256": "41d56580b4f402329133506446325d244ecc873d5e74c5ea6c11aa9b6c48bfe3",
-		"depth_digest": "b58ed9ef82109126c6ed6bfc7243754f4c6578fc6b16706efcea77b59aaa9eaa",
+		"contacts_sha256": "9dbcb6567cf3c948e1ed530e29b61a87f4602ba80033cc960e5b7041992c98a7",
+		"depth_digest": "4d6f24eb5f61585b4793a86dc8776cd82eb0113d08c91049956d31f722dedce1",
 		"day_digests": {
-			"2024-10-07": "2ac4630e38f839041bf341a64cdef2af52bd8fafed6046050d29eaf73da470b7",
-			"2024-10-08": "dcfe0e8aa0b7aedbb73b8143fc6a09bee9490ad33af90e7cf3e3cda9d3b1ef55",
-			"2024-10-09": "951fbc1b67bc566c386c7b3ae54eb41524eb69027aa5412402000ae8b8ae2f28",
-			"2024-10-10": "34a809829504e3d738c2710dce4c747fc06f55c05e6e818c89420b27158e661e",
-			"2024-10-11": "d240833ea334a568da75cf716eb4247d0e45f66d11aec49ccd3c22cdee3edd66",
-			"2024-10-12": "10317dbbe7b7073dd29a6eceb3431a4a30f6a615cfeeb8d020d99b274727e431",
-			"2024-10-13": "c376c4a1bdfe8735b3081d371881b6ed25210f07a023e4930a839caa1d3313ab",
-			"2025-01-13": "0329f4a69fed75244749e10efe84a167f3ac7fb25840fcc97ffdcb3a47342c8f",
-			"2025-01-14": "70b7c62c292cc440c56cd8929513b2bdb8a15db5df28bfe20e299f19184dae09",
-			"2025-01-15": "54c17bba55a981223bc6cbc6318e110a2d691bba1bb811ae34eb52cdf5667c5a",
-			"2025-01-16": "c2d1a2a537320c27c42f09491962d867d971bbfff6f3d8fa6095ee79bc9ce553",
-			"2025-01-17": "82d8d1d8a30a4b7562e6acd92bf629e34f7ee20b668c1bc146c3f21d783db712",
-			"2025-01-18": "74c33c5072a01062abb2d429ab598fb28bc054363cfa4daaf29910368c0e803a",
-			"2025-01-19": "36d29b47894404bb2a7f69d10cf4d59436568506bb3c17c82158b61a625feef6",
-			"2025-04-14": "eba0145c7bbe1287ffc3d3f4577586438abf43d643b0d1f30fe98c932fa46bc3",
-			"2025-04-15": "e8e9ec30e9fa24580f55dba9e6df8831b1a25a9b24230b7d07e42d85cbcce8ac",
-			"2025-04-16": "f9ef7c89330a14a8058934958c2235a4154970013abb3d26d82db10a04bd0248",
-			"2025-04-17": "0574072f58397ad6ed6111b63e9e990c3336bed09ab5381f6c2b41bf1a30cca4",
-			"2025-04-18": "db68d2750818f89380a8b326c33b72a57fd91f14c9e2841b1852b481ad70504b",
-			"2025-04-19": "57d9812a9b88bff0f2bffb561bfc8e5ad97dbfbc018c3745c0411b6ecf81faf5",
-			"2025-04-20": "7c6125853ca557982e684c49114697847c9b172ffe5cf64b2ebd2870619cb907",
-			"2025-07-14": "06ca464ce5d19926b41ee6b175f619643838e35d6a94b14d87e6bfad3a48af9a",
-			"2025-07-15": "2739cf35f86364d8291288ca93aec9062caec96a4bab64c254c098ca6592662a",
-			"2025-07-16": "4f23fc6b54d02f6a94d30f3610b019866deffefbeab1fae7b871eca1f91126a2",
-			"2025-07-17": "a788fa7a44e2bf4f0ad0aa684034563a229e3604d995d1b7e63b37df2cad55eb",
-			"2025-07-18": "baa4e31da9bc81bbec6153aa7ee6af27966052f9255265f827364dc3c7054e8e",
-			"2025-07-19": "0650da072b54734d838017f0643eaed715aade303d06f6f2263c71f04c8bd184",
-			"2025-07-20": "055f00b2537344926cb54f8ed0306e2bf298822083f061e141ef792ca832ac66"
+			"2024-10-07": "38e9198f053233344291f888ae97eb2a151f4b1adeb7db0cd5ee4e687c9eec51",
+			"2024-10-08": "2a32f0bfa9e823fb35594273d20488301c5e2d12bf2823bbf3144b36ae2483a0",
+			"2024-10-09": "5683f3840e5530750129687cb237f3fc4f1b8b0f9d56d3a13a28dd1fdfaf095c",
+			"2024-10-10": "86cf05451a82f0bf16cede4d860528a94e03f962385b3b1db9e87ba27bcd74d1",
+			"2024-10-11": "ccc5c064d0e9a24b37f73333f910143a4125b5d1274f189a46b19a519bcc9411",
+			"2024-10-12": "d378b828060557e7de5decc6c127db1a4ea39eb4d9323a07c6cfcbb5ada331e5",
+			"2024-10-13": "9123bc3c1f967e376806a24e2b90bcd9c43d4f9f0c29b6c308a24240929cf583",
+			"2025-01-13": "327e48c6f6765d72bf9753daf7476282981cbe643e2a840f12baa75c0a185780",
+			"2025-01-14": "a38a20a4b73033ca52f2b6b8c4befbbab23ae81aefe05ee913373be826d74e60",
+			"2025-01-15": "6314fe1ccc49620605fac470a68dc191be19e9d75c227e0fe01089b1e7d4de29",
+			"2025-01-16": "76791e5e756a3e2ec401dc2a9a079023807edd1a01d5fefb395bfdd3a9359fc4",
+			"2025-01-17": "1427b4e88d4350b7654437ca83d8215fc67a78c9112e0acf5601693fd588cfeb",
+			"2025-01-18": "1967d8b69ff92f4b24e8c1177c506e12d87d5842403e0241598298ef73ec21a4",
+			"2025-01-19": "c5b0c33851aef278f00898e396ac7c55e51e94a52772c578809157b339eb7622",
+			"2025-04-14": "2b9aa14a20fbe1a25262319d039b1830e023429ad10b360bd43208f23dd579d7",
+			"2025-04-15": "9a4cd9fad8501cbbc6362c9323f98beba294079133d1ed78f32e1a4ca4021aa4",
+			"2025-04-16": "92ffa495cfec1b34c10d5cd6a75468cbd6f4dbe805a13304d5da7051c5848732",
+			"2025-04-17": "d6e7e9429398aa942c59d2dfe10e30f8c8a4186a5eff36a14094992ba08a678b",
+			"2025-04-18": "ecfa5da1efd717143595a45db64992862ef69b87565cce0631dbd1fca58cfa6f",
+			"2025-04-19": "b5ede72c72eafe257dd440b3269bb0a9d1ced204304b6b69cd0df2ce424d187e",
+			"2025-04-20": "2789228fcd549881281d50e70fb21a41af7b51062701c9fac1bc28bd3bad8205",
+			"2025-07-14": "4bdd74ef37ceac8c048a05ebe23ca2336f4adaabccc169409f301bff4eea5f78",
+			"2025-07-15": "6ed25f8ae150451b559232da78e6b8a0feca0ead4d09327710698036b2fb2797",
+			"2025-07-16": "ce385fa155289cf48ca3ab514982fda7de7a0f06f65d156ade0f2615fdaa8a4a",
+			"2025-07-17": "02c93f13439106b9a74cbff4ee4cad36bd4d862a4043074cd6b01d360e7e62be",
+			"2025-07-18": "05320090b1aaa684bc239eb04cb169b5ab2ffb2e949f8ebdaa7bf5ef3429be2c",
+			"2025-07-19": "eadc2c08fd69997a292c91f79cce1aac8b3455eb10ad2f75e8f9d869b3acd801",
+			"2025-07-20": "651c5482c0bd641c501b445f79d1e1b926fc05e93fbff3e5690fafb889657228"
 		},
 		"vessel_sha256": {
 			"vessels/t-class.json": "8a33a2c6b0d9aa4c2f3d48767c0ad6beb13c297ad0d5c2db1f4b71703ab5af04",
 			"vessels/k-class.json": "3c9e598642889b74bb9e808fa024039bd9c2c31ba9bf7381516f129d7035ce83"
 		},
-		"berths_sha256": "b8667872bd4066833513f5cb6f4a3bf5632efd69adca8519debc82d543b40a51",
+		"berths_sha256": "9592175e2b4522616c73af00fd4ff6b40ad70ea444278d8ea732a01a19b88ed5",
 		"crew_face_notes_sha256": "50a4c175eaa3a1a91b7dcb16e85c66d0bf6bf994f3075b181118ad0b69cd7f20",
-		"rows": 49000,
-		"berths": 35,
+		"rows": 51800,
+		"berths": 37,
 		"times": "24 hourly plus local low water from all gauge breakpoints and day endpoints"
 	},
 	"rows_per_hull": 700,
@@ -494,6 +494,56 @@
 					"warning": 150,
 					"aground_refusal": 102,
 					"worst_ukc_m": -0.638
+				}
+			]
+		},
+		{
+			"stop_id": "88",
+			"stop_name": "Rockaway",
+			"berth_id": "derived-barge:88:022638CD8BE3214E",
+			"berth_name": "North",
+			"eligible": true,
+			"hulls": [
+				{
+					"hull": "t-class",
+					"rows": 700,
+					"accepted": 700,
+					"warning": 0,
+					"aground_refusal": 0,
+					"worst_ukc_m": 0.399
+				},
+				{
+					"hull": "k-class",
+					"rows": 700,
+					"accepted": 700,
+					"warning": 0,
+					"aground_refusal": 0,
+					"worst_ukc_m": 0.666
+				}
+			]
+		},
+		{
+			"stop_id": "88",
+			"stop_name": "Rockaway",
+			"berth_id": "berth:88:derived-barge:88:022638CD8BE3214E:1",
+			"berth_name": "South",
+			"eligible": true,
+			"hulls": [
+				{
+					"hull": "t-class",
+					"rows": 700,
+					"accepted": 700,
+					"warning": 0,
+					"aground_refusal": 0,
+					"worst_ukc_m": 1.539
+				},
+				{
+					"hull": "k-class",
+					"rows": 700,
+					"accepted": 700,
+					"warning": 0,
+					"aground_refusal": 0,
+					"worst_ukc_m": 1.731
 				}
 			]
 		},

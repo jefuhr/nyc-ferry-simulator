@@ -1,5 +1,6 @@
 using System;
 using FerrySim.Core.Contracts.Geodesy;
+using FerrySim.Core.Env;
 using FerrySim.Sim;
 using FerrySim.World;
 using Unity.Mathematics;
@@ -60,6 +61,24 @@ namespace FerrySim.HarborWater
 				new double3(Math.Cos(lat) * Math.Cos(lon), Math.Cos(lat) * Math.Sin(lon), Math.Sin(lat)),
 				new double3(-Math.Sin(lat) * Math.Cos(lon), -Math.Sin(lat) * Math.Sin(lon), Math.Cos(lat)));
 		}
+
+		/// <summary>
+		/// A frame on the ellipsoid at a world position whose east and north axes follow the world grid's east and north
+		/// directions there (projected into the local horizontal plane), not the local meridian. Over a few hundred metres
+		/// its x/z then equal world east/north offsets to within a few parts per million, so a mesh moved in whole world
+		/// grid steps lands on the same world points.
+		/// </summary>
+		public static WaterFrame AlignedAtNorthEast(double north, double east)
+		{
+			var local = AtNorthEast(north, east);
+			const double step = 50.0;
+			var towardEast = Ecef(north, east + step, 0) - Ecef(north, east - step, 0);
+			var horizontal = math.normalize(towardEast - local.Up * math.dot(towardEast, local.Up));
+			return new WaterFrame(local.OriginEcef, horizontal, local.Up, math.cross(local.Up, horizontal));
+		}
+
+		/// <summary>The frame as a Cesium local-to-ECEF matrix: columns east (x), up (y), north (z) and the origin.</summary>
+		public double4x4 LocalToEcef => new double4x4(new double4(East, 0), new double4(Up, 0), new double4(North, 0), new double4(OriginEcef, 1));
 
 		/// <summary>Subtracts the anchor in double precision before projecting into the local frame.</summary>
 		public double3 ToLocal(double3 ecef) => DirectionToLocal(ecef - OriginEcef);
@@ -127,30 +146,31 @@ namespace FerrySim.HarborWater
 			var latitude = math.radians(position.LatitudeDegrees);
 			var longitude = math.radians(position.LongitudeDegrees);
 			var up = new double3(Math.Cos(latitude) * Math.Cos(longitude), Math.Cos(latitude) * Math.Sin(longitude), Math.Sin(latitude));
-			var gauges = Environment.Pack.WaterLevelStations;
-			var total = 0.0;
-			var atStation = -1;
-			for (var i = 0; i < gauges.Count; i++)
-			{
-				var dn = north - gauges[i].North;
-				var de = east - gauges[i].East;
-				var squared = dn * dn + de * de;
-				if (squared <= 1e-12)
-				{
-					atStation = i;
-					break;
-				}
-
-				weights[offset + i] = 1.0 / squared;
-				total += weights[offset + i];
-			}
-
-			for (var i = 0; i < gauges.Count; i++)
-			{
-				weights[offset + i] = atStation >= 0 ? (i == atStation ? 1.0 : 0.0) : weights[offset + i] / total;
-			}
-
+			GaugeWeights(north, east, weights, offset);
 			return new WaterNode(frame.ToLocal(WaterFrame.Ecef(position, height)), frame.DirectionToLocal(up), offset);
+		}
+
+		/// <summary>
+		/// Writes the core tide-gauge weights for this point, in pack order. Their weighted sum
+		/// with <see cref="SampleGaugeLevels"/> matches the core water level to rounding.
+		/// Needs no datum coverage and allocates nothing.
+		/// </summary>
+		public void GaugeWeights(double north, double east, double[] weights, int offset) =>
+			((DataEnvironment)Environment.Observer).WaterLevelWeights(north, east, weights, offset);
+
+		/// <summary>Whether two tide domains give the same weights: both absent, or every field equal.</summary>
+		internal static bool SameDomain(WaterLevelBlend a, WaterLevelBlend b)
+		{
+			if (a == null || b == null) return a == b;
+			if (a.AxisNorth != b.AxisNorth || a.AxisEast != b.AxisEast || a.South != b.South || a.North != b.North ||
+				a.InletNorth != b.InletNorth || a.InletEast != b.InletEast || a.OuterGauge != b.OuterGauge || a.InnerGauge != b.InnerGauge ||
+				a.NorthGauges.Count != b.NorthGauges.Count) return false;
+			for (var i = 0; i < a.NorthGauges.Count; i++)
+			{
+				if (a.NorthGauges[i] != b.NorthGauges[i]) return false;
+			}
+
+			return true;
 		}
 
 		/// <summary>Samples each gauge once at render time into caller storage, with the same coverage clamp as DataEnvironment.</summary>

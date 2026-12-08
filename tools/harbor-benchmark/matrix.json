@@ -610,6 +610,28 @@
       "capture": true,
       "minute": -1,
       "visibility": 0
+    },
+    {
+      "id": "rockaway-traffic0-displays1",
+      "route": "rockaway",
+      "traffic": false,
+      "displays": true,
+      "render": "both",
+      "duration": 6000,
+      "capture": false,
+      "minute": -1,
+      "visibility": 0
+    },
+    {
+      "id": "rockaway-traffic1-displays1",
+      "route": "rockaway",
+      "traffic": true,
+      "displays": true,
+      "render": "both",
+      "duration": 6000,
+      "capture": false,
+      "minute": -1,
+      "visibility": 0
     }
   ]
 }

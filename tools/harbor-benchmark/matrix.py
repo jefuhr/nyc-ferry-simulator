@@ -31,6 +31,10 @@ def matrix():
 	for route in ('st-george', 'astoria', 'soundview'):
 		rows.append(dict(id=route+'-captures', route=route, traffic=True, displays=True, render='both', duration=6000,
 			capture=True, minute=-1, visibility=0))
+	# The Rockaway test journey, added after the earlier rows so their order and ids do not change.
+	for traffic in (False, True):
+		rows.append(dict(id=f'rockaway-traffic{int(traffic)}-displays1', route='rockaway', traffic=traffic, displays=True,
+			render='both', duration=6000, capture=False, minute=-1, visibility=0))
 	return {'schema': 'ferrysim-harbor-benchmark-matrix/1', 'resolution': [1920,1080], 'process_cache': 'cold process, OS cache uncontrolled',
 		'quality': 'shipping build defaults; vSync=0, targetFrameRate=-1, SSE=16, terrain=192 MiB, skyline=64 MiB', 'scenarios': rows}
 

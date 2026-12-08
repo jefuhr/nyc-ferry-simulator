@@ -2,7 +2,7 @@
 	"schema_version": 1,
 	"subject": "harbor-landings",
 	"kind": "landing-looks",
-	"notes": "Crew reference video (private), 2026-11. Values are visual estimates. All 24 stops use defaults; five identified stops have clip-based overrides. Hull polygons and contact surfaces remain authoritative and unchanged. Shoreward direction is inferred opposite the primary berthing face; shore endpoint, pile siting, canopy size and ramp placement need measured confirmation. Multiple berths on one barge share one shelter and one estimated shore gangway. No livery or logos.",
+	"notes": "Crew reference video (private), 2026-11. Values are visual estimates. All 25 stops use defaults; five identified stops have clip-based overrides. Rockaway (88) uses the generic visual defaults; no site-specific dimensions are claimed. Hull polygons and contact surfaces remain authoritative and unchanged. Shoreward direction is inferred opposite the primary berthing face; shore endpoint, pile siting, canopy size and ramp placement need measured confirmation. Multiple berths on one barge share one shelter and one estimated shore gangway. No livery or logos.",
 	"values": {
 		"defaults": {
 			"freeboard": {

@@ -1,6 +1,7 @@
 using System;
 using FerrySim.Core.Contracts;
 using FerrySim.Core.Instruments;
+using FerrySim.Core.Sea;
 
 namespace FerrySim.Core.Dynamics
 {
@@ -132,6 +133,8 @@ namespace FerrySim.Core.Dynamics
 
 		private readonly IEnvironment _environment;
 		private readonly bool _uniformEnvironment;
+		private readonly ISeaSurface _sea;
+		private readonly double _waterplaneBeam;
 		private readonly IWorldGeometry _geometry;
 		private readonly ContactModel _contact;
 		private readonly double _contactMass;
@@ -167,6 +170,7 @@ namespace FerrySim.Core.Dynamics
 		private HorizontalVector _current;
 		private HorizontalVector _wind;
 		private double _depth;
+		private WaveExcitation _waveExcitation;
 		private ContactLoad _contactLoad;
 		private bool _segmentQuerySaturated;
 		private long _saturatedSegmentQueries;
@@ -206,8 +210,10 @@ namespace FerrySim.Core.Dynamics
 		public VesselDynamicsSimulation(VesselParameters parameters, IEnvironment environment, IWorldGeometry geometry, in VesselState initialState)
 		{
 			Parameters = parameters ?? throw new ArgumentNullException(nameof(parameters));
-			_environment = environment ?? throw new ArgumentNullException(nameof(environment));
-			_uniformEnvironment = environment is UniformEnvironment;
+			_environment = SeaEnvironment.Unwrap(environment ?? throw new ArgumentNullException(nameof(environment)));
+			_uniformEnvironment = _environment is UniformEnvironment;
+			var sea = environment as ISeaSurface;
+			_sea = sea != null && !sea.IsCalm ? sea : null;
 			_geometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
 
 			var particulars = Required.Section(parameters.Particulars, "particulars");
@@ -232,6 +238,7 @@ namespace FerrySim.Core.Dynamics
 			_windage = new WindageModel(parameters);
 			_shallow = new ShallowWaterModel(parameters);
 			_motion = new MotionResponse(parameters);
+			if (_sea != null) _waterplaneBeam = Required.Positive(particulars.Beam, "particulars.beam");
 			_steering = new SteeringGear(parameters);
 
 			var gearRatio = Required.Positive(machinery.GearRatio, "machinery.gearRatio");
@@ -443,7 +450,14 @@ namespace FerrySim.Core.Dynamics
 			var appendageArm = _rudder.ForceDepth + _centreOfGravityHeight;
 			var heelingMoment = -lateralArm * _forces.HullY - appendageArm * (_forces.RudderY + _forces.PropellerY) +
 				(_windage.LateralAreaHeight - _centreOfGravityHeight) * _forces.WindY;
-			_motion.Step(dt, _mass, froude, heelingMoment, _surgeAcceleration, _centreOfGravityHeight + _propeller.ShaftDepth);
+			if (_sea == null)
+			{
+				_motion.Step(dt, _mass, froude, heelingMoment, _surgeAcceleration, _centreOfGravityHeight + _propeller.ShaftDepth);
+			}
+			else
+			{
+				_motion.Step(dt, _mass, froude, heelingMoment, _surgeAcceleration, _centreOfGravityHeight + _propeller.ShaftDepth, _waveExcitation);
+			}
 
 			_stepCount++;
 			var time = SimulationClock.TimeAtStep(_stepCount);
@@ -456,6 +470,8 @@ namespace FerrySim.Core.Dynamics
 			_current = _environment.SampleCurrent(_north, _east, time);
 			_wind = _environment.SampleWind(_north, _east, time);
 			_depth = _environment.SampleDepth(_north, _east, time);
+			if (_sea != null)
+				_sea.SampleHull(_north, _east, _heading, _hull.Length, _waterplaneBeam, time, out _waveExcitation);
 
 			// A uniform environment's current is the same along the hull, so it needs no samples there.
 			_currentVaries = UseCurrentAlongHull && !_uniformEnvironment && _alongHull.Sample(_environment, _north, _east, _heading, time, _current);

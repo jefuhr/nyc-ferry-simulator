@@ -121,7 +121,7 @@ namespace FerrySim.Harbor.Player.Journeys
 			var expected=LocalTangentPlane.World.ToGeodetic(pose.North,pose.East);
 			var llh=placement.Anchor.longitudeLatitudeHeight;
 			var height=_services.WaterSurface.EllipsoidalHeight(pose.North,pose.East,_runner.RenderTime)-pose.Down;
-			return Math.Abs(llh.x-expected.LongitudeDegrees)<1e-7 && Math.Abs(llh.y-expected.LatitudeDegrees)<1e-7 && Math.Abs(llh.z-height)<.01 && _services.Navigation.Barges.Count==28;
+			return Math.Abs(llh.x-expected.LongitudeDegrees)<1e-7 && Math.Abs(llh.y-expected.LatitudeDegrees)<1e-7 && Math.Abs(llh.z-height)<.01 && _services.Navigation.Barges.Count==29;
 		}
 		private IEnumerator CameraSweep()
 		{

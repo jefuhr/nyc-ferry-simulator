@@ -66,5 +66,15 @@ namespace FerrySim.Traffic
 			var localNorth = (Vector3)(float3)georeference.TransformEarthCenteredEarthFixedDirectionToUnity(north);
 			target.localRotation = Quaternion.LookRotation(localNorth, localUp) * Quaternion.Euler(0, (float)Angles.ToDegrees(heading), 0);
 		}
+
+		/// <summary>
+		/// As <see cref="Place(CesiumGeoreference, Transform, double3, double3, double3, double)"/>, then rolled (positive
+		/// starboard side down) and pitched (positive bow up) in the hull's own axes, radians. For the visual bob only.
+		/// </summary>
+		public static void Place(CesiumGeoreference georeference, Transform target, double3 position, double3 up, double3 north, double heading, double roll, double pitch)
+		{
+			Place(georeference, target, position, up, north, heading);
+			target.localRotation *= Quaternion.Euler(-(float)Angles.ToDegrees(pitch), 0f, -(float)Angles.ToDegrees(roll));
+		}
 	}
 }

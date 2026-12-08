@@ -102,7 +102,7 @@ verify_payload() {
 check_download_size() {
 	local bytes
 	bytes="$(stat -f %z "$1")"
-	[[ "$bytes" -le 500000000 ]] || fail "$(basename "$1") is $bytes bytes, above 500 MB; stop and ask before optimising"
+	[[ "$bytes" -le 650000000 ]] || fail "$(basename "$1") is $bytes bytes, above 650 MB; stop and ask before optimising"
 }
 
 package_windows() {

@@ -599,6 +599,31 @@ namespace FerrySim.Core.World
 		/// <summary>The shared-node canonical NAVD88-zero ellipsoidal height lattice.</summary>
 		public HarborGeoidLattice Geoid { get; }
 
+		// The runtime payload does not carry the tile index. Match ferrydata.tiles.MARGIN_M
+		// (decision 0006); the real navigation test compares this to index.json:margin_m.
+		public const double ExportTileMarginMetres = 250;
+
+		/// <summary>Samples an aid's canonical datum. False only for a finite aid in the exporter's
+		/// rectangular tile margin beyond the lattice; masked holes, distant and nonfinite aids are data faults.
+		/// Shared by radar and world navigation so the two cannot disagree about omitted aids.</summary>
+		public bool TrySampleAidDatum(HarborAid aid, out double datum)
+		{
+			var position = aid.Position;
+			if (Geoid.TrySample(position.North, position.East, out datum)) return true;
+			if (!double.IsNaN(position.North) && !double.IsInfinity(position.North) &&
+				!double.IsNaN(position.East) && !double.IsInfinity(position.East))
+			{
+				var endNorth = Geoid.OriginNorth + (Geoid.Rows - 1) * Geoid.CellSize;
+				var endEast = Geoid.OriginEast + (Geoid.Columns - 1) * Geoid.CellSize;
+				var northOutside = Math.Max(Geoid.OriginNorth - position.North, position.North - endNorth);
+				var eastOutside = Math.Max(Geoid.OriginEast - position.East, position.East - endEast);
+				// Export grows each tile by the margin on both axes, including square corners.
+				var outside = Math.Max(northOutside, eastOutside);
+				if (outside > 0 && outside <= ExportTileMarginMetres) return false;
+			}
+			throw new ArgumentException("Aid outside canonical datum: " + aid.Id);
+		}
+
 		/// <summary>The exported active harbor coverage geometry.</summary>
 		public HarborGeometry Coverage { get; }
 

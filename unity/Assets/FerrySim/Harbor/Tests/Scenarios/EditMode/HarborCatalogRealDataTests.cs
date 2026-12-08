@@ -14,7 +14,7 @@ namespace FerrySim.Harbor.Tests
 	/// <summary>
 	/// The harbor catalog on the real harbor contacts, the 28 harbor environment packs and both vessel files (the gitignored
 	/// pipeline outputs under data/processed/harbor; the tests are ignored, naming the folder, when they are not built).
-	/// Failure modes guarded: not all 24 landings listed, or not in stop id order; the three crew faces dropped, offered as
+	/// Failure modes guarded: not all 25 landings listed, or not in stop id order; the three crew faces dropped, offered as
 	/// startable or refused without naming them; a berth count or order other than the exporter's; a start for either hull
 	/// within a metre of any kept contact segment; a day without "station blend"; the depth preview refusing a start that
 	/// is afloat or accepting one aground on a real day; and a preview too slow for the picker to call as a choice changes.
@@ -45,11 +45,11 @@ namespace FerrySim.Harbor.Tests
 				runtimeStops: HarborRuntimePackJson.Load(Path.Combine(HarborTestData.RepoRoot, "data/processed/harbor/runtime")).Stops);
 
 		[Test]
-		public void All24Landings_InStopIdOrder_WithTheThreeCrewFacesListedButRefused()
+		public void All25Landings_InStopIdOrder_WithTheThreeCrewFacesListedButRefused()
 		{
 			RequireData();
 			var catalog = Catalog();
-			Assert.That(catalog.Landings, Has.Count.EqualTo(24), string.Join("\n", catalog.Excluded));
+			Assert.That(catalog.Landings, Has.Count.EqualTo(25), string.Join("\n", catalog.Excluded));
 			var ids = catalog.Landings.Select(l => long.Parse(l.StopId, CultureInfo.InvariantCulture)).ToList();
 			Assert.That(ids, Is.Ordered, "numeric stop id order");
 			Assert.That(catalog.Landings[0].Name, Is.EqualTo("Hunters Point South"));
@@ -71,11 +71,11 @@ namespace FerrySim.Harbor.Tests
 		}
 
 		[Test]
-		public void TheBerths_AreTheExportersThirtyFive_InSourceOrder()
+		public void TheBerths_AreTheExportersThirtySeven_InSourceOrder()
 		{
 			RequireData();
 			var catalog = Catalog();
-			Assert.That(catalog.Landings.Sum(l => l.Berths.Count), Is.EqualTo(35));
+			Assert.That(catalog.Landings.Sum(l => l.Berths.Count), Is.EqualTo(37));
 			var pier11 = catalog.Landings.Single(l => l.StopId == "87");
 			Assert.That(pier11.Berths.Select(b => b.Id), Is.EqualTo(new[] { "enc:02261FA117EFB198", "enc:0226111D16AAB198", "enc:0226015B0512B198" }));
 			Assert.That(pier11.Berths.Select(b => b.Name), Is.EqualTo(new[] { "Slip C1 / Slip C2", "Slip A1 / Slip A2", "Slip D1 / Slip D2" }));
@@ -85,6 +85,31 @@ namespace FerrySim.Harbor.Tests
 			{
 				var source = runtime.Stops.Single(s => s.Id == landing.StopId);
 				Assert.That(landing.Berths.Select(b => b.Name), Is.EqualTo(source.Berths.Select(b => b.Record["alias"].Text ?? b.Name)), landing.Name);
+			}
+		}
+
+		[Test]
+		public void RockawayListsBothCrewAliases_AndChecksEachBerthsOwnStartDepth()
+		{
+			RequireData();
+			var catalog = Catalog();
+			var rockaway = catalog.Landings.Single(l => l.StopId == "88");
+			Assert.That(rockaway.Name, Is.EqualTo("Rockaway"));
+			var ids = catalog.Landings.Select(l => l.StopId).ToList();
+			Assert.That(ids.IndexOf("88"), Is.EqualTo(ids.IndexOf("87") + 1));
+			Assert.That(ids.IndexOf("88"), Is.LessThan(ids.IndexOf("137")));
+			Assert.That(rockaway.Berths.Select(b => b.Name), Is.EqualTo(new[] { "North", "South" }));
+			Assert.That(rockaway.Berths.Select(b => b.Id).Distinct().Count(), Is.EqualTo(2));
+			foreach (var berth in rockaway.Berths)
+			foreach (var hull in new[] { "t-class", "k-class" })
+			for (var minute = 0; minute < 1440; minute += 60)
+			{
+				var choice = new ScenarioChoice("88", "2025-07-14", minute, hull, berth.Id);
+				Assert.That(catalog.TryGetStartDepth(choice, out var depth), Is.True, berth.Name);
+				var accepted = catalog.TryCreate(choice, out var settings, out var problem);
+				Assert.That(accepted, Is.EqualTo(depth.UnderKeel >= 0), berth.Name + ": " + problem);
+				if (accepted) Assert.That(settings, Is.Not.Null);
+				else Assert.That(problem, Does.Contain("aground"));
 			}
 		}
 
@@ -167,7 +192,7 @@ namespace FerrySim.Harbor.Tests
 				? $"No start overlaps a barge side or end, a pier, a bulkhead or a shoreline, or lies within {FaceClearance.MinimumMetres:F1} m of any kept segment."
 				: "Starts inside the clearance:\n" + string.Join("\n", refused));
 			File.WriteAllText(Path.Combine(HarborTestData.ArtifactFolder("scenario-catalog"), "start-clearances.txt"), string.Join("\n", report) + "\n");
-			Assert.That(starts, Is.EqualTo(2 * (35 - CrewFaces.Length)), "both hulls at each of the 32 startable faces");
+			Assert.That(starts, Is.EqualTo(2 * (37 - CrewFaces.Length)), "both hulls at each of the 34 geometrically startable faces");
 			Assert.That(refused, Is.Empty, string.Join("\n", refused));
 		}
 
@@ -262,7 +287,7 @@ namespace FerrySim.Harbor.Tests
 			File.WriteAllText(Path.Combine(folder, "preview-timing.txt"), string.Format(CultureInfo.InvariantCulture,
 				"{0} rows. First preview of a day (loads and verifies the day's pack and the harbor depth set), ms: {1}. Warm preview ms: p50 {2:F3}, p95 {3:F3}, max {4:F3}.\n",
 				rows, string.Join(", ", cold.Select(t => t.ToString("F0", CultureInfo.InvariantCulture))), warm[warm.Count / 2], warm[(int)(warm.Count * 0.95)], warm.Last()));
-			Assert.That(rows, Is.EqualTo(35 * 2 * 4 * 6));
+			Assert.That(rows, Is.EqualTo(37 * 2 * 4 * 6));
 			Assert.That(warm[(int)(warm.Count * 0.95)], Is.LessThan(250.0), "a warm preview must not stall the picker");
 		}
 

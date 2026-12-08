@@ -310,6 +310,10 @@ namespace FerrySim.Sim
 		/// <summary>Recording key for the SHA-256 of the exact vessel file bytes loaded for the run.</summary>
 		public const string VesselDigestKey = "vessel_sha256";
 
+		/// <summary>Recording identity of the sea model and exact verified sea pack.</summary>
+		public const string SeaModelKey = "sea_model";
+		public const string SeaDigestKey = "sea_sha256";
+
 		/// <summary>Hashes a resolved vessel file's raw bytes, preserving whitespace and encoding differences.</summary>
 		public static string VesselFileDigest(string vesselFile) => VesselBytesDigest(File.ReadAllBytes(SimPaths.Resolve(vesselFile)));
 

@@ -56,6 +56,14 @@ These rules are the contract between the sim core, the data pipeline, the CLI an
 - Depth under keel = depth − `maxDraft`. If `maxDraft` is missing, use `draft` and flag it.
 - Cesium and Google tiles work in WGS84 ellipsoidal heights. NAVD88 zero sits roughly 32 m below the ellipsoid around New York (geoid undulation). The data pipeline publishes the exact offset for each slice, and the Unity world uses it to place the water surface. Never hard-code 32.
 
+## Sea surface
+
+- Wave elevation is metres above the still water, positive up. The still water is datum plus tide; it never includes waves.
+- A positive forward slope lifts the bow and adds to the pitch target. A positive starboard slope lifts the starboard side and subtracts from the roll target.
+- The sea reaches the vessel only through heave, roll and pitch. Position, heading, surge, sway and yaw rate are bit-identical with and without a sea.
+- The sea is a pure function of position, pack time and immutable data. Drawn water uses simulation time, so it stops when the simulation is paused.
+- Every wave and wake constant is an estimate until measurements or crew feedback replace it. See `docs/decisions/0006-sea-surface-and-larger-harbor.md`.
+
 ## Time
 
 - Simulation time is seconds since scenario start, a double.

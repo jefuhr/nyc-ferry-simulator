@@ -36,13 +36,16 @@ class AnalysisTests(unittest.TestCase):
 		self.assertEqual(r['stress_over_20ms'], 1)
 
 	def test_known_over_budget_evidence_still_fails_when_another_source_is_missing(self):
-		self.assertEqual(a.memory([], 2100000000)['verdict'], 'fail')
+		self.assertEqual(a.memory([], a.MEMORY_LIMIT_BYTES + 100000000)['verdict'], 'fail')
 		frames=[{'frame': 50, 'wall_ms': 25, 'phase': 'drive'}]
 		self.assertEqual(a.streaming(frames,[{'frame': 50, 'kind': 'tile_created'},{'frame': 49,'kind':'tile_created'}],False)['verdict'],'fail')
 
 	def test_zeros_are_not_memory_evidence(self):
 		self.assertEqual(a.memory([{'system_used_bytes': 0}], 500000000)['verdict'], 'unverified')
-		self.assertEqual(a.memory([{'system_used_bytes': 1900000000}], 2000000000)['verdict'], 'fail')
+		self.assertEqual(a.memory([{'system_used_bytes': 1900000000}], a.MEMORY_LIMIT_BYTES)['verdict'], 'fail')
+		self.assertEqual(a.memory([{'system_used_bytes': 3999999999}], 1900000000)['verdict'], 'pass')
+		self.assertEqual(a.memory([{'system_used_bytes': 4000000000}], 1900000000)['verdict'], 'fail')
+		self.assertEqual(a.MEMORY_LIMIT_BYTES, 4000000000)
 
 	def test_required_artifacts_cannot_be_replaced_by_a_passing_claim(self):
 		with tempfile.TemporaryDirectory() as folder:

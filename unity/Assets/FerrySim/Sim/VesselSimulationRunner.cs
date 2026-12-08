@@ -464,11 +464,11 @@ namespace FerrySim.Sim
 					$"{WorldGeometryDigest.Of(_worldGeometry) ?? _worldGeometry.GetType().FullName}; set the same WorldGeometry before replaying.");
 			}
 
-			var environment = RunEnvironment.ForRecording(run, pack, EnvironmentPacks);
 			if (!RecordedTraffic.TryForRecording(run, traffic, TrafficPacks, out var trafficRun, out var recordedTraffic, out var replayedTraffic))
 			{
 				throw new InvalidOperationException($"{Path.GetFileName(run.TelemetryPath)} was recorded against {recordedTraffic}, but the replay has {replayedTraffic}; replay it against the same traffic.");
 			}
+			var environment = RunEnvironment.ForRecording(run, pack, EnvironmentPacks, trafficRun);
 
 			run.Header.TryGetValue(RunRecorder.VesselDigestKey, out var recordedVessel);
 			string vesselDigest = null;

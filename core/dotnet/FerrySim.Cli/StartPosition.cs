@@ -23,7 +23,7 @@ namespace FerrySim.Cli
 		/// <summary>The older name of <see cref="HeadingOption"/>.</summary>
 		public const string LegacyHeadingOption = "heading-deg";
 
-		/// <summary>Farthest start from the origin along either axis, m. The harbor tiles lie within 16 km of it.</summary>
+		/// <summary>Farthest start from the origin along either axis, m. The expanded harbor tile grid extends up to 20 km along either axis (about 28 km to its far corner).</summary>
 		public const double Range = 100000.0;
 
 		/// <summary>The options this class reads, for the commands' option lists.</summary>

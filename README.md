@@ -75,7 +75,7 @@ Releases are a universal macOS app and a Windows x64 player, published as prerel
 
 ## Status
 
-The current release covers the whole New York Harbor from the Upper Bay up the East River to Astoria and Soundview, with 24 landings (every route stop except Rockaway). It has:
+The current release covers the whole New York Harbor from the Lower Bay and Jamaica Bay up the East River to Astoria and Soundview, with all 25 route landings, Rockaway included. It has:
 - the T-class and K-class on the twin-screw dynamics, with the crew-reported 20° rudder and turning circle;
 - T-class and K-class models measured from builder drawings and crew photos, with a wheelhouse console whose levers, jog levers, rudder indicators and lamps follow the simulation;
 - live console screens: radar, a chartplotter with a 2-minute heading line, an engine monitor per engine and an alarm panel;
@@ -83,6 +83,7 @@ The current release covers the whole New York Harbor from the Upper Bay up the E
 - engine, clutch, propeller and water sound from crew recordings;
 - landing barges placed from crew-reported slip positions, with fenders, canopies, gangways and piles at every landing, rising and falling with the tide;
 - real tide, currents (the station blend), wind and depth for 28 days, with the matching real AIS traffic;
+- waves from the day's wind and the fetch at each place, with a small estimated ocean swell off Rockaway, and wakes from the own ship and the traffic; they move the boat in heave, roll and pitch, and do not change steering, speed or track;
 - streamed terrain and an LoD1 skyline, night lights and fog;
 - landing contact physics, record and replay, and end-to-end journey tests.
 
@@ -91,7 +92,8 @@ Not done yet:
 - three landing faces that wait for crew confirmation (St. George, East 90th St, Sunset Park/BAT), and the Dumbo barge, which keeps its earlier position until crew confirm the landed heading;
 - new boat exteriors and per-landing gangways, piles and canopies, which wait for walk-around footage;
 - the real screens' layouts and readings (the engine and alarm displays are look-alikes built from published engine data);
-- Rockaway, waves and wakes;
+- waves and wakes pushing the boat off its track, and measured wave data (the sea state is an estimate from wind and fetch);
+- tide timing at Rockaway, which has no local gauge behind it (about a quarter of an hour off at the median);
 - VHF, and the horn, wind, mid-rpm engine and harbor sounds (still generated placeholders);
 - crew measurements of the K-class deck heights and the helm eye heights, which are estimated;
 - the trainer: lessons, scoring and instructor mode.

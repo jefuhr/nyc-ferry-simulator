@@ -119,8 +119,8 @@ def make_harbor(root):
 	"""Writes the synthetic build under `root` (the stand-in for data/processed/harbor) and returns it."""
 	root = Path(root)
 	entries = []
-	for i in tiles.INDICES:
-		for j in tiles.INDICES:
+	for i in tiles.I_INDICES:
+		for j in tiles.J_INDICES:
 			entry = {"id": f"tile_{i}_{j}", "i": i, "j": j, "active": (i, j) in ACTIVE, "outputs": []}
 			if (i, j) in ACTIVE:
 				folder = root / "tiles" / entry["id"]

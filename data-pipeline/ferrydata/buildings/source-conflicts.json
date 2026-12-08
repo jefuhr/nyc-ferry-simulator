@@ -1,0 +1,14 @@
+{
+	"schema": "harbor-building-edition-exceptions/1",
+	"entries": [
+		{
+			"source_id": "nyc:1306329",
+			"old_file": "nyc_3_3_0003.json",
+			"old_feature_sha256": "afd21959f54a439a4567de45691a532d17729b6608377ddcc28bd7dd3261902c",
+			"new_file": "nyc_3_4_0001.json",
+			"new_feature_sha256": "53be4b94a28eae763349d6ad66e6e766fa9087a10d189128f662001a95a0d682",
+			"chosen_file": "nyc_3_3_0003.json",
+			"reason": "Retain the exact October footprint on both sides of the expanded tile seam, preserving the previously pinned skyline."
+		}
+	]
+}

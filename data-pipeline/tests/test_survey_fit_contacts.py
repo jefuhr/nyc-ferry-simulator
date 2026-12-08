@@ -10,9 +10,9 @@ import shutil
 from ferrydata import geojsonio, landings, paths, survey, tiles
 from ferrydata.export_unity import contact_records
 
-CHANGED_STOPS = {'4','8','11','17','18','19','23','24','25','87','89','90',
+CHANGED_STOPS = {'4','8','11','17','18','19','23','24','25','87','88','89','90',
 	'112','113','114','115','118','137','138','141'}
-MOVED_STOPS = {'4','18','25','89','90','112','113','115','118','138','141'}
+MOVED_STOPS = {'4','18','25','88','89','90','112','113','115','118','138','141'}
 
 
 def encoded(records):

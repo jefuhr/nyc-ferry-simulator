@@ -34,6 +34,34 @@ namespace FerrySim.HarborWater.Tests
 			return new HarborWaterService(new HarborDatum(grid), RunEnvironment.ForPack(pack, epoch.AddMinutes(day - 14)));
 		}
 
+		/// <summary>
+		/// A day with a southern tide domain over the test patch (0-400 m): one northern gauge, an outer and an inner one,
+		/// a transition from 100 to 300 m north and an inlet whose axis runs east, so every field changes the patch's weights.
+		/// </summary>
+		private static HarborWaterService DomainDay(int day, WaterLevelBlend blend)
+		{
+			var grid = new HarborGeoidLattice(0, 0, 250, 3, 3, new[] { -32, -31.9, -31.8, -31.9, -31.8, -31.7, -31.8, -31.7, -31.6 }, new byte[] { 1, 1, 1, 1 });
+			var times = new double[] { -3600, 0, 3600, 90000 };
+			WaterLevelStation Gauge(string id, double north, double east, double level)
+			{
+				var at = LocalTangentPlane.World.ToGeodetic(north, east);
+				return new WaterLevelStation(id, id, at.LatitudeDegrees, at.LongitudeDegrees, north, east, "synthetic", "",
+					new ScalarSeries(times, new[] { level - 1, level, level + 1, level }), new bool[4]);
+			}
+
+			var gauges = new[] { Gauge("north", 600, 200, day - 14), Gauge("outer", -3000, 0, day - 12.5), Gauge("inner", -2000, 1200, day - 11.75) };
+			var origin = LocalTangentPlane.World.ToGeodetic(0, 0);
+			var depth = new DepthSet("harbor", "NAVD88", 20, new[] { new DepthGrid("synthetic", 0, 0, 500, 2, 2, new float[] { -10, -10, -10, -10 }) }, Array.Empty<DepthSource>(), "");
+			var currents = new[] { new CurrentStation("c", "c", "harmonic-prediction", origin.LatitudeDegrees, origin.LongitudeDegrees, 0, 0, null, "synthetic", "", new VectorSeries(times, new double[4], new double[4])) };
+			var epoch = new DateTimeOffset(2025, 7, day, 4, 0, 0, TimeSpan.Zero);
+			var pack = new EnvironmentPack("harbor", "2025-07-" + day, epoch, -3600, 90000, depth, currents, gauges, Array.Empty<WindStation>(), Array.Empty<string>(), "", null, blend);
+			return new HarborWaterService(new HarborDatum(grid), RunEnvironment.ForPack(pack, epoch));
+		}
+
+		private static WaterLevelBlend Domain(double axisNorth = 1, double axisEast = 0, double south = 100, double north = 300, double inletNorth = -2000, double inletEast = 200,
+			string outer = "outer", string inner = "inner") =>
+			new WaterLevelBlend(axisNorth, axisEast, south, north, inletNorth, inletEast, outer, inner, new[] { "north" });
+
 		private static HarborWaterPatch Patch(Transform root, HarborWaterService service)
 		{
 			var child = new GameObject("water rebind patch");
@@ -94,6 +122,55 @@ namespace FerrySim.HarborWater.Tests
 				var oldMesh = moved.Mesh;
 				moved.Configure(Day(15), 1, 0, 3, 4, null);
 				Assert.That(moved.Mesh, Is.Not.SameAs(oldMesh), "changed patch coordinates or shape rebuild");
+			}
+			finally { UnityEngine.Object.Destroy(root); }
+			yield return null;
+		}
+
+		[UnityTest]
+		public IEnumerator Reconfigure_ChangedTideDomainRebuildsLikeAColdPatch_AnEqualOneReusesTheMesh()
+		{
+			var root = new GameObject("water rebind tide domain");
+			root.AddComponent<CesiumGeoreference>();
+			try
+			{
+				var tilted = Math.Sqrt(.5);
+				var changes = new (string Name, WaterLevelBlend Before, WaterLevelBlend After)[]
+				{
+					("domain added", null, Domain()),
+					("domain removed", Domain(), null),
+					("axis", Domain(), Domain(axisNorth: tilted, axisEast: tilted)),
+					("south edge", Domain(), Domain(south: 150)),
+					("north edge", Domain(), Domain(north: 350)),
+					("inlet north", Domain(), Domain(inletNorth: -2100)),
+					("inlet east", Domain(), Domain(inletEast: 300)),
+					("outer and inner swapped", Domain(), Domain(outer: "inner", inner: "outer")),
+				};
+				foreach (var (name, before, after) in changes)
+				{
+					var patch = Patch(root.transform, DomainDay(14, before));
+					var mesh = patch.Mesh;
+					var next = DomainDay(15, after);
+					patch.Configure(next, 0, 0, 4, 4, null);
+					Assert.That(patch.Mesh, Is.Not.SameAs(mesh), name + ": a changed tide domain rebakes the weights");
+					var cold = Patch(root.transform, next);
+					foreach (var time in new[] { 0.0, 1234.0 })
+					{
+						patch.UpdateWater(time);
+						cold.UpdateWater(time);
+						Assert.That(patch.Mesh.vertices, Is.EqualTo(cold.Mesh.vertices), name);
+					}
+				}
+
+				var same = Patch(root.transform, DomainDay(14, Domain()));
+				var reused = same.Mesh;
+				var equal = DomainDay(15, Domain());
+				same.Configure(equal, 0, 0, 4, 4, null);
+				Assert.That(same.Mesh, Is.SameAs(reused), "an equal domain in a new object keeps the baked mesh");
+				var fresh = Patch(root.transform, equal);
+				same.UpdateWater(1234);
+				fresh.UpdateWater(1234);
+				Assert.That(same.Mesh.vertices, Is.EqualTo(fresh.Mesh.vertices));
 			}
 			finally { UnityEngine.Object.Destroy(root); }
 			yield return null;

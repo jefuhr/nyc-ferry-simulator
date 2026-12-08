@@ -11,7 +11,12 @@
 		"FerrySim.World.HarborNavigation",
 		"CesiumForUnity",
 		"FerrySim.Unity.Harbor.Scenarios",
-		"FerrySim.Unity.UI"
+		"FerrySim.Unity.UI",
+		"FerrySim.Unity.World.Sea",
+		"FerrySim.Core.Serialization",
+		"FerrySim.Unity.Traffic",
+		"FerrySim.HarborWater",
+		"Unity.Mathematics"
 	],
 	"optionalUnityReferences": [
 		"TestAssemblies"

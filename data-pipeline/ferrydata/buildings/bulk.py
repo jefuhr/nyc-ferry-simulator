@@ -189,6 +189,45 @@ def _crosscheck(old_inventory,cache,bulk_features,boundary):
 		'chunks':rows}
 
 
+def expand_inventory(harbor, cache, active, old, log):
+	"""Grow a complete pinned inventory without refreshing any of its sources."""
+	import shapely
+	from shapely.geometry import shape
+	from ferrydata import tiles
+	from ferrydata.world3d.build import read_json, write_json
+
+	previous = {tuple(ij) for ij in old["active"]}
+	if not previous <= set(active):
+		raise ValueError("refusing to discard pinned tile coverage")
+	old, _ = sources.verified_inventory(cache)
+	new = sorted(set(active) - previous)
+	if not new:
+		return old
+	pbf = cache / NAME
+	nj = boundary(pbf)
+	chunks = []
+	for i, j in new:
+		land = shapely.union_all([shape(f["geometry"]) for f in read_json(harbor / "tiles" / f"tile_{i}_{j}" / "land_areas.geojson")["features"] if f.get("geometry")])
+		for row in range(4):
+			for col in range(4):
+				bounds = tiles._square(i*4000+row*1000, j*4000+col*1000, i*4000+(row+1)*1000, j*4000+(col+1)*1000).bounds
+				if sources.needs_nj(nj, bounds, land):
+					chunks.append({"id": f"tile_{i}_{j}/c{row}_{col}", "bbox": list(bounds), "file": NAME, "status": "available"})
+	log(f"[buildings] {len(new)} new tiles; {len(chunks)} additional NJ land subchunks (cached PBF only)")
+	nyc = sources.fetch_nyc(cache, new, False, log=log)
+	bulk_entry, = [r.copy() for r in old["files"] if r.get("format") == "osm-pbf"]
+	if chunks:
+		# Extend the verified PBF read envelope only if new NJ land actually needs it.
+		boxes = [bulk_entry["read_bbox"]] + [c["bbox"] for c in chunks]
+		bbox = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+		bulk_entry.update(read_bbox=bbox, rows=sum(nj.covers(shape(f["geometry"]).representative_point()) for f in features(pbf, bbox)))
+	inventory = {**old, "active": active, "files": [r for r in old["files"] if r.get("format") != "osm-pbf"] + nyc + [bulk_entry],
+		"preserved_nyc_tiles": old.get("preserved_nyc_tiles", [list(ij) for ij in sorted(previous)]),
+		"coverage": {**old["coverage"], "chunks": old["coverage"]["chunks"] + chunks}}
+	write_json(cache / "inventory.json", inventory)
+	return inventory
+
+
 def fetch_inventory(harbor_dir=None,cache=None,force=False,log=print):
 	import shapely
 	from shapely.geometry import shape
@@ -198,6 +237,8 @@ def fetch_inventory(harbor_dir=None,cache=None,force=False,log=print):
 	harbor=Path(harbor_dir or paths.processed_dir('harbor'))
 	active,_=active_tiles(harbor)
 	old=read_json(cache/'inventory.json') if (cache/'inventory.json').exists() else {}
+	if not force and old.get("coverage", {}).get("complete") and any(r.get("format") == "osm-pbf" for r in old.get("files", [])):
+		return expand_inventory(harbor, cache, active, old, log)
 	# Preserve the original Overpass comparison receipt on an idempotent re-fetch.
 	previous_overpass=old.get('overpass_inventory',old)
 	inventory=sources.fetch_nyc(cache,active,force,log=log)

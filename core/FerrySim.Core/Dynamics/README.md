@@ -418,6 +418,37 @@ Damped oscillators at the natural periods, driven toward quasi-static targets. T
 - **Pitch**: θ_eq = running trim(Fn) + u̇(h_G + shaft depth)/(g GM_L), so the bow lifts when accelerating.
 - **Heave**: running sinkage(Fn).
 
+### Sea excitation (ADR 0006)
+
+An environment may also supply an `ISeaSurface`. Its rectangular waterplane mean elevation
+is subtracted from the running sinkage target (down is positive); the mean forward slope is
+added to pitch and the mean starboard slope is subtracted from roll. The existing oscillators
+respond at the vessel natural periods. Neither these states nor the sea itself affect planar
+forces, current, depth, grounding or contact. Calm surfaces take the original response path
+without adding even zero excitations. `SeaEnvironment` is unwrapped for ordinary environment
+sampling, preserving the uniform-current fast path.
+
+`WindSea` (`wind-swell/2`, or `wind-swell-wake/3` with traffic wakes) estimates 12 deep-water
+cosine components per 600 s epoch, using a 30-minute vector wind mean at fixed knots. SMB/CERC
+fetch-limited height and peak period use the local upwind fetch and a depth cap reserves
+variance for swell. The period estimate is `Tp = 7.54 U/g tanh(0.077 (g F/U²)^0.25)`, with
+`Lp = g Tp²/(2π)`. A shared logarithmic wavelength grid derived from the epoch wind and a
+10 km reference fetch spans 0.16–2 times the reference peak, floored at 3 m. At each lattice
+node a PM-shaped spectral envelope with an estimated triangular JONSWAP-like peak boost
+weights component variance around the local peak. The amplitudes are normalized to local Hs
+and capped at individual breaking steepness H/L = 1/7; the smooth epoch crossfade is normalized
+in component variance. This permits the renderer to interpolate amplitudes without varying
+wave vectors or phases across space, at the cost of approximate discretization of local peaks
+and no waves below the mesh resolution. Harbor wind is spatially uniform; a custom spatial
+wind provider is sampled at the fixed world origin to preserve the shared wave vectors.
+A separate 8 s swell term arrives from the south-east,
+scaled by ocean exposure. All coefficients are estimates, not measured sea states. Amplitude
+is interpolated between lattice nodes and held locally constant for the analytic waterplane
+average; variations of exposure or wind across the hull itself are not integrated. The
+ship uses the mean slopes, not the point slope, so short chop is strongly filtered.
+The sea is zero outside the exposure lattice; it is not included in still-water depth.
+
+
 ## Telemetry
 
 | Field | Source |
@@ -556,7 +587,8 @@ The IMO limits are widened where small fast craft differ: at 25 kn the 5 s hard-
   - The bed is sampled at the reference point only: a shoal under the bow or the stern alone does not ground the boat, and the keel is taken as flat at `maxDraft` over its whole length.
   - The bed's slope does not push the boat back down it, the bed does not heave, heel or trim it (beyond the pitch from deceleration), and the soil does not give: the bed is rigid with one friction coefficient.
   - Held hard aground under power, the boat creeps at up to about 1 cm/s, the price of the regularised friction at a 1 ms substep.
-- **Out of scope.** No waves, vessel wakes, other vessels, bank or channel effects.
+- **Out of scope.** Waves and wakes do not exert planar forces; other vessels, bank or channel effects are not modelled here.
+- **Slow hulls' wakes.** A vessel under about 5 knots (2.7 m/s) makes no wake, and none from 2.7 to 3.5 m/s has full weight: `KelvinWake` carries no wave shorter than three texels of the drawn wake target (`KelvinWake.DrawnTexel`, 1.5625 m, so 4.69 m), at full weight from five (7.81 m), so the wake the boat feels is the one drawn within 5 cm (ADR 0006). A transverse wave is 2πU²/g long. Its soft edge outside the cusp is at least four texels wide, and the systems' weights are rounded over ±10% of the cusp angle, for the same reason.
 - **Cavitation.** No cavitation or ventilation: the open-water curves hold at any blade loading, so thrust breakdown at high loading (full power at low speed, crash stops) is not represented.
 - **Current.**
   - It is sampled along the centreline only: a current that differs across the beam (between the demihulls) has no effect of its own.

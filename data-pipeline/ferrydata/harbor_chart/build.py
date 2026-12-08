@@ -23,7 +23,8 @@ ATTRIBUTES={'DRVAL1','DRVAL2','VALDCO','VALSOU','WATLEV','CATOBS','CATWRK','CATR
 GRID_M=250
 LAND_SIMPLIFY_M=1.
 BUILDING_SIMPLIFY_M=1.
-MAX_BYTES=25_000_000
+# Expanded-harbor publication cap (owner's decision, 2026-12-07; measured 43,125,564 bytes).
+MAX_BYTES=45_000_000
 CLASSES={'land':('LNDARE','COALNE'),'depth_areas':('DEPARE','DRGARE'),'contours':('DEPCNT',),
 	'soundings':('SOUNDG',),'hazards':('OBSTRN','WRECKS','UWTROC'),'channels':('FAIRWY','NAVLNE','RECTRC')}
 

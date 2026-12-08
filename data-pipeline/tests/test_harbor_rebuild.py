@@ -92,3 +92,59 @@ exec "$@"
 		assert [c[1:3] for c in commands[2:]] == [['ferrydata.world3d', 'refresh'], ['ferrydata.harbor_runtime', 'build'], ['ferrydata.harbor_runtime', 'verify']]
 		assert (tmp_path / 'locks').read_text().splitlines() == ['locked'] * 2
 		assert result.stdout == 'DIGEST fixture-digest\n'
+
+
+@pytest.mark.parametrize('adopted,explicit,expected', [(False, False, 0), (True, False, 2), (True, True, 0)])
+def test_publication_rebuild_verifies_sea_after_runtime_and_requires_adopted_source(tmp_path, adopted, explicit, expected):
+	import os
+	import shutil
+	import subprocess
+	from pathlib import Path
+	root = Path(__file__).resolve().parents[2]
+	fake = tmp_path / 'repo'
+	(fake / 'scripts').mkdir(parents=True)
+	shutil.copyfile(root / 'scripts/rebuild-harbor.sh', fake / 'scripts/rebuild-harbor.sh')
+	harbor = fake / 'data/processed/harbor'
+	(harbor / 'env/depth').mkdir(parents=True)
+	name = 'tiles/tile_0_0/depth_merged_navd88.json'
+	(harbor / 'index.json').write_text(json.dumps({'tiles': [{'active': True, 'outputs': [{'file': name, 'sha256': 'original'}]}]}))
+	(harbor / 'env/depth/manifest.json').write_text(json.dumps({'sources': [{'name': name, 'sha256': 'candidate' if adopted else 'original'}]}))
+	interpreter = tmp_path / 'python-fixture'
+	interpreter.write_text('''#!/usr/bin/env python3
+import json, os, pathlib, sys
+if sys.argv[1] == "-c":
+	os.execv(sys.executable, [sys.executable] + sys.argv[1:])
+with open(os.environ["CALL_LOG"], "a") as f:
+	f.write(json.dumps(sys.argv[1:]) + "\\n")
+if sys.argv[2:4] in (["ferrydata.harbor_runtime", "build"], ["ferrydata.sea", "build"]):
+	out = pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
+	out.mkdir(parents=True, exist_ok=True)
+	(out / "DIGEST").write_text("fixture-digest\\n")
+''')
+	interpreter.chmod(0o755)
+	lock = tmp_path / 'lockf'
+	lock.write_text('#!/bin/bash\nshift 2\nexec "$@"\n')
+	lock.chmod(0o755)
+	calls = tmp_path / 'calls.jsonl'
+	candidate = tmp_path / 'candidate'
+	candidate.mkdir()
+	args = ['bash', str(fake / 'scripts/rebuild-harbor.sh')]
+	if explicit:
+		args += ['--depth-source', str(candidate)]
+	result = subprocess.run(args, env=dict(os.environ, FERRYDATA_PYTHON=str(interpreter), CALL_LOG=str(calls),
+		PATH=str(tmp_path) + os.pathsep + os.environ['PATH']), capture_output=True, text=True)
+	assert result.returncode == expected, result.stderr
+	commands = [json.loads(line) for line in calls.read_text().splitlines()]
+	if expected:
+		assert '--depth-source' in result.stderr
+		assert 'DIGEST' not in result.stdout
+		assert not any(c[1] == 'ferrydata.sea' for c in commands)
+	else:
+		assert [c[1:3] for c in commands[-3:]] == [
+			['ferrydata.harbor_runtime', 'verify'], ['ferrydata.sea', 'build'], ['ferrydata.sea', 'verify']]
+		for c in commands[-2:]:
+			assert c[c.index('--out') + 1] == str(harbor / 'sea')
+			if explicit:
+				assert c[c.index('--depth-source') + 1] == str(candidate)
+			else:
+				assert '--depth-source' not in c

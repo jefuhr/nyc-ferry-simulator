@@ -40,7 +40,9 @@ namespace FerrySim.World.HarborNavigation
 		public AidLights Lights { get; private set; }
 		public HarborQueryIndex Queries { get; private set; }
 		public string SelectedStopId { get; set; } = "";
-		public int BoundaryAidsOmitted { get; private set; }
+		public int BoundaryAidsOmitted => _omittedAidIds.Count;
+		private readonly List<string> _omittedAidIds = new List<string>();
+		public IReadOnlyList<string> OmittedAidIds => _omittedAidIds;
 		public int EstimatedCharacters { get; private set; }
 		private readonly List<string> _omittedSpanIds = new List<string>();
 		private readonly List<string> _edgeAnchoredSpanIds = new List<string>();
@@ -87,8 +89,11 @@ namespace FerrySim.World.HarborNavigation
 			}
 			foreach (var aid in pack.Aids)
 			{
-				if (aid.SourceId == "0226022294660032" || aid.SourceId == "02260222946E0032") { BoundaryAidsOmitted++; continue; }
-				if (!pack.Geoid.TrySample(aid.Position.North, aid.Position.East, out var datum)) throw new ArgumentException("Aid outside canonical datum: " + aid.Id);
+				if (!pack.TrySampleAidDatum(aid, out var datum))
+				{
+					_omittedAidIds.Add(aid.Id);
+					continue;
+				}
 				var host = Root(aid.Properties["name"].Text ?? aid.Id, georeference.transform);
 				StaticAnchor(host, georeference, aid.Position.North, aid.Position.East, datum);
 				var view = host.AddComponent<HarborAidView>(); view.Source = aid;

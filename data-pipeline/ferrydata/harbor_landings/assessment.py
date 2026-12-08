@@ -102,7 +102,7 @@ def load_levels(day_folder):
 		own = [r for r in rows if r['station_id'] == s['id']]
 		gauges.append(od.Gauge(s['id'], s['north_m'], s['east_m'], [float(r['t_s']) for r in own],
 			[float(r['level_navd88_m']) for r in own], s['source'], s['source_sha256']))
-	return od.DayLevels(gauges, metadata['time_coverage_s'])
+	return od.DayLevels(gauges, metadata['time_coverage_s'], metadata.get("water_level_blend"))
 
 
 class PreparedFootprint:
@@ -111,9 +111,10 @@ class PreparedFootprint:
 		self.north, self.east = footprint_points(outline, depth)
 		self.bed = beds(depth, self.north, self.east)
 		self.gauge_positions = [(g.north_m, g.east_m) for g in levels.gauges]
+		self.water_level_blend = levels.water_level_blend
 
 	def minimum(self, levels, time):
-		if self.gauge_positions != [(g.north_m, g.east_m) for g in levels.gauges]:
+		if self.gauge_positions != [(g.north_m, g.east_m) for g in levels.gauges] or self.water_level_blend != levels.water_level_blend:
 			raise ValueError('gauge positions changed')
 		held = min(max(time, levels.coverage[0]), levels.coverage[1])
 		if len(levels.gauges) == 1:
@@ -121,7 +122,8 @@ class PreparedFootprint:
 			return float(np.min(od.series_value(g.times, g.values, held) - self.bed))
 		weights, total = np.zeros(self.bed.shape), np.zeros(self.bed.shape)
 		at = np.full(self.bed.shape, np.nan)
-		for g in levels.gauges:
+		north_gauges = levels.gauges if levels.water_level_blend is None else [next(g for g in levels.gauges if g.id == sid) for sid in levels.water_level_blend["north_gauges"]]
+		for g in north_gauges:
 			value = od.series_value(g.times, g.values, held)
 			dn, de = self.north - g.north_m, self.east - g.east_m
 			squared = dn * dn + de * de
@@ -131,6 +133,11 @@ class PreparedFootprint:
 			weights += weight
 			total += weight * value
 		water = np.where(np.isfinite(at), at, total / weights)
+		if levels.water_level_blend is not None:
+			from ferrydata.environment import water_blend
+			values = [od.series_value(g.times, g.values, held) for g in levels.gauges]
+			water = water_blend.combine(levels.water_level_blend, [g.id for g in levels.gauges], self.north, self.east,
+				[g.north_m for g in levels.gauges], [g.east_m for g in levels.gauges], values, water)
 		return float(np.min(water - self.bed))
 
 

@@ -6,6 +6,7 @@ using System.Text;
 using FerrySim.Core.Env;
 using FerrySim.Core.Serialization;
 using NUnit.Framework;
+using Newtonsoft.Json.Linq;
 
 namespace FerrySim.Core.Tests.Env
 {
@@ -34,6 +35,43 @@ namespace FerrySim.Core.Tests.Env
 		}
 
 		[Test]
+		public void SouthernWaterDomainKeepsAllExistingLandingLevelsBitIdenticalToLegacyBlend()
+		{
+			var depth = EnvironmentPackJson.LoadVerifiedDepth(Path.Combine(Environment, "depth"));
+			var index = JObject.Parse(File.ReadAllText(Path.Combine(Environment, "..", "index.json")));
+			var days = Directory.GetDirectories(Path.Combine(Environment, "days"));
+			var northIds = new[] { "8518750", "8516945", "8516990" };
+			Assert.That(days.Length, Is.EqualTo(28));
+			foreach (var folder in days)
+			{
+				var pack = EnvironmentPackJson.Load(folder, depth);
+				Assert.That(pack.WaterLevelBlend, Is.Not.Null);
+				Assert.That(pack.WaterLevelBlend.NorthGauges, Is.EqualTo(northIds));
+				var northern = new List<WaterLevelStation>();
+				foreach (var id in northIds)
+					foreach (var gauge in pack.WaterLevelStations)
+						if (gauge.Id == id) northern.Add(gauge);
+				Assert.That(northern.Count, Is.EqualTo(3));
+				var legacy = new EnvironmentPack(pack.Region, pack.Date, pack.EpochUtc, pack.CoverageStart, pack.CoverageEnd,
+					pack.Depth, pack.CurrentStations, northern, pack.WindStations, null, "", pack.CurrentField);
+				var a = new DataEnvironment(legacy, pack.EpochUtc);
+				var b = new DataEnvironment(pack, pack.EpochUtc);
+				var checkedStops = 0;
+				foreach (var stop in index["stops"])
+				{
+					if ((string)stop["stop_id"] == "88") continue;
+					checkedStops++;
+					var n = (double)stop["north_m"];
+					var e = (double)stop["east_m"];
+					for (var t = -3600; t <= 90000; t += 360)
+						Assert.That(BitConverter.DoubleToInt64Bits(b.SampleWaterLevel(n, e, t)),
+							Is.EqualTo(BitConverter.DoubleToInt64Bits(a.SampleWaterLevel(n, e, t))), $"{pack.Date}: stop {stop["stop_id"]}, t={t}");
+				}
+				Assert.That(checkedStops, Is.EqualTo(24));
+			}
+		}
+
+		[Test]
 		public void EveryBuiltDay_Loads_WithItsTileGridsAndTheStationBlend()
 		{
 			var days = new List<string>(Directory.GetDirectories(Path.Combine(Environment, "days")));
@@ -55,7 +93,7 @@ namespace FerrySim.Core.Tests.Env
 				Assert.That(pack.Region, Is.EqualTo("harbor"));
 				Assert.That(pack.CurrentField, Is.Null, "the harbor has no current field yet");
 				Assert.That(new DataEnvironment(pack, pack.EpochUtc).CurrentField, Is.TypeOf<StationBlendCurrentField>());
-				Assert.That(pack.Depth.Grids.Count, Is.EqualTo(29));
+				Assert.That(pack.Depth.Grids.Count, Is.EqualTo(53));
 				depthDigest = depthDigest ?? pack.Depth.Digest;
 				Assert.That(pack.Depth.Digest, Is.EqualTo(depthDigest), "one depth set for every day");
 				report.Append($"| {pack.Date} | `{pack.Digest}` | `{pack.Depth.Digest}` | {pack.Depth.Grids.Count} | {pack.CurrentStations.Count} | " +

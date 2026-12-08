@@ -71,7 +71,7 @@ subset is established, so both stops are omitted from the survey and retain thei
 existing geometry. All eight fixes remain diagnostic evidence; LND-03–LND-05 must
 establish the number of pontoons and slip grouping. No larger barge is invented.
 
-The review artifacts contain all 24 overlays, before/after positions and angles,
+The review artifacts contain all 25 overlays, before/after positions and angles,
 per-slip along/off-face measurements, and chart leave-one-stop-out fits. The latter
 use calibration excluding the checked stop and a shoreline/GTFS-derived prior,
 not the hidden chart polygon's pose. Their errors measure this particular estimator
@@ -95,3 +95,9 @@ Dumbo (20) is held at its shipped geometry for v0.5 through
 `data/manifests/landing-survey-holds.json`: the low-confidence GPS fit conflicts
 with the chart side and refuses all 700 depth samples for each hull (previously
 700 accepted). A landed heading, footage or crew confirmation of Slip 1 is needed.
+
+Rockaway (88) is now included in the simulator stop list. Its two crew fixes
+fit opposite ends of one nominal 90 by 35 ft barge with low confidence. The
+fit preserves the existing 6.435540 m calibration and reports North and South
+as separate physical-face aliases; neither alias establishes actual landed
+heading, measured ramp geometry or safe clearance.

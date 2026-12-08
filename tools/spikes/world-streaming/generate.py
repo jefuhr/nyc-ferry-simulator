@@ -142,8 +142,8 @@ def main():
 		print(f"{tile.id}: {tile.building_count} buildings, {records[-1]['bytes'] / 1e6:.1f} MB, "
 			f"build {t1 - t0:.2f} s, write {t2 - t1:.2f} s, provenance {records[-1]['provenance']}", flush=True)
 
-	south_west = grid.TileFrame(grid.TILE_MIN, grid.TILE_MIN)
-	north_east = grid.TileFrame(grid.TILE_MAX, grid.TILE_MAX)
+	south_west = grid.TileFrame(grid.I_MIN, grid.J_MIN)
+	north_east = grid.TileFrame(grid.I_MAX, grid.J_MAX)
 	sw, ne = south_west.region(*REGION_HEIGHTS), north_east.region(*REGION_HEIGHTS)
 	write_json(tiles_root / "tileset.json", {
 		"asset": {"version": "1.1", "generator": glb.GENERATOR},

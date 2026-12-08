@@ -168,16 +168,18 @@ class Gauge:
 class DayLevels:
 	"""One pack day's water level at a world position and pack time (seconds since the day's local midnight)."""
 
-	def __init__(self, gauges, coverage):
+	def __init__(self, gauges, coverage, water_level_blend=None):
 		if not gauges:
 			raise ValueError('a day needs at least one water level gauge')
 		self.gauges = list(gauges)
 		self.coverage = (float(coverage[0]), float(coverage[1]))
+		self.water_level_blend = water_level_blend
 
 	def level(self, north, east, pack_time):
 		held = min(max(pack_time, self.coverage[0]), self.coverage[1])
 		values = [series_value(g.times, g.values, held) for g in self.gauges]
-		return blend(north, east, [g.north_m for g in self.gauges], [g.east_m for g in self.gauges], values)
+		from ferrydata.environment import water_blend
+		return water_blend.level(self.water_level_blend, [g.id for g in self.gauges], north, east, [g.north_m for g in self.gauges], [g.east_m for g in self.gauges], values)
 
 
 def day_levels(day, station_ids, inputs):

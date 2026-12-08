@@ -140,8 +140,8 @@ namespace FerrySim.UI
 		}
 
 		/// <summary>
-		/// The harbor's catalog as the picker sees it: the 24 landings in stop id order with their notes (the three whose
-		/// landing side is a crew question are listed, noted and refused), Pier 11's three berths, the 28 days with traffic
+		/// The harbor's catalog as the picker sees it: the 25 landings in stop id order with their notes (the three whose
+		/// landing side is a crew question are listed, noted and refused), Pier 11's three berths, Rockaway's two crew aliases, the 28 days with traffic
 		/// and station-blend currents, and the T- and K-class. The notes are the shapes the real catalog produces, not its
 		/// data; Harbor/Scenarios/README.md has the real rules.
 		/// </summary>
@@ -168,6 +168,11 @@ namespace FerrySim.UI
 					new ScenarioBerth("enc:0226111D16AAB198", "North pontoon", "Charted face, landing side unsurveyed, crew berth use, crew note pier11-ramped-berths-2026-10-25"),
 					new ScenarioBerth("enc:0226015B0512B198", "South pontoon", "Charted face, landing side unsurveyed, crew berth use, crew note pier11-ramped-berths-2026-10-25"),
 				}, charted + ", crew note pier11-ramped-berths-2026-10-25"),
+				new ScenarioLanding("88", "Rockaway", new[]
+				{
+					new ScenarioBerth("derived-barge:88:022638CD8BE3214E", "North", "Charted face (low confidence), landing side chart-checked"),
+					new ScenarioBerth("berth:88:derived-barge:88:022638CD8BE3214E:1", "South", "Charted face (low confidence), landing side chart-checked"),
+				}, "Charted face (low confidence), landing side chart-checked"),
 				new ScenarioLanding("89", "Astoria", null, derived),
 				new ScenarioLanding("90", "Long Island City", null, derived),
 				new ScenarioLanding("111", "Gov. Island/Yankee Pier", null, charted),

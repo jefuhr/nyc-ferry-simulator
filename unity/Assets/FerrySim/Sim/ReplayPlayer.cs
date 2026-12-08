@@ -46,6 +46,10 @@ namespace FerrySim.Sim
 		/// <summary>The pack's local-midnight epoch (<c>environment_epoch_utc</c>); default unless a pack run.</summary>
 		public DateTimeOffset EnvironmentEpochUtc { get; private set; }
 
+		/// <summary>Sea identity; both values are null for a legacy calm recording.</summary>
+		public string SeaModel { get; private set; }
+		public string SeaDigest { get; private set; }
+
 		public int SampleHz { get; private set; }
 
 		/// <summary>Steps in the run: the time of the final row on the step grid.</summary>
@@ -92,10 +96,14 @@ namespace FerrySim.Sim
 			string digest = null;
 			foreach (var line in File.ReadAllLines(inputsPath))
 			{
-				var marker = "# " + RunRecorder.DigestKey + ":";
-				if (line.StartsWith(marker, StringComparison.Ordinal))
+				if (!line.StartsWith("#", StringComparison.Ordinal)) continue;
+				var comment = line.Substring(1).Trim();
+				var colon = comment.IndexOf(':');
+				if (colon > 0 && comment.Substring(0, colon).Trim() == RunRecorder.DigestKey)
 				{
-					digest = line.Substring(marker.Length).Trim();
+					if (digest != null)
+						throw new FormatException($"{inputsPath}: repeated header key '{RunRecorder.DigestKey}'.");
+					digest = comment.Substring(colon + 1).Trim();
 				}
 			}
 			var initial = VesselState.Planar(
@@ -134,6 +142,13 @@ namespace FerrySim.Sim
 					new HorizontalVector(Number(header, "env.wind_north_mps", telemetryPath), Number(header, "env.wind_east_mps", telemetryPath)),
 					Number(header, "env.depth_m", telemetryPath));
 			}
+
+			var hasSeaModel = header.TryGetValue(RunRecorder.SeaModelKey, out var seaModel);
+			var hasSeaDigest = header.TryGetValue(RunRecorder.SeaDigestKey, out var seaDigest);
+			if (hasSeaModel != hasSeaDigest || (hasSeaModel && (string.IsNullOrEmpty(seaModel) ||
+				!EnvironmentPackDigests.IsHexDigest(seaDigest) || kind != EnvironmentKind.Pack ||
+				!pack.StartsWith("harbor/", StringComparison.Ordinal))))
+				throw new FormatException($"{telemetryPath}: sea_model and sea_sha256 must identify a harbor sea pack together.");
 
 			var sampleHz = (int)Number(header, "sample_hz", telemetryPath);
 			if (sampleHz < 1 || SimulationClock.StepsPerSecond % sampleHz != 0)
@@ -205,6 +220,8 @@ namespace FerrySim.Sim
 				EnvironmentPack = pack,
 				EnvironmentDigest = packDigest,
 				EnvironmentEpochUtc = epoch,
+				SeaModel = seaModel,
+				SeaDigest = seaDigest,
 				SampleHz = sampleHz,
 				ScenarioStartUtc = start,
 				StateDigest = digest,
@@ -500,14 +517,14 @@ namespace FerrySim.Sim
 				}
 			}
 
-			if (!RunEnvironment.TryForRecording(run, pack, packs, out var environment, out var recordedEnvironment, out var replayedEnvironment))
-			{
-				return new ReplayResult(0, run.Rows.Count, 0, recordedEnvironment, replayedEnvironment);
-			}
-
 			if (!RecordedTraffic.TryForRecording(run, traffic, trafficPacks, out var trafficRun, out var recordedTraffic, out var replayedTraffic))
 			{
 				return new ReplayResult(0, run.Rows.Count, 0, recordedTraffic, replayedTraffic);
+			}
+
+			if (!RunEnvironment.TryForRecording(run, pack, packs, out var environment, out var recordedEnvironment, out var replayedEnvironment, trafficRun))
+			{
+				return new ReplayResult(0, run.Rows.Count, 0, recordedEnvironment, replayedEnvironment);
 			}
 
 			var simulation = factory.Create(parameters, environment.StartRun(), geometry, run.InitialState);

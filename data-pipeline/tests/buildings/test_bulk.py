@@ -74,3 +74,34 @@ def test_one_bulk_download_captures_headers_checksum_and_pins_cache(tmp_path,mon
 	bulk.fetch(tmp_path,log=lambda _:None)
 	assert calls==[bulk.URL+'.md5',bulk.URL]
 	assert sources.pins(tmp_path).files[bulk.NAME]==entry
+
+
+def test_expansion_fetches_only_new_nyc_tiles_and_preserves_old_nj_envelope(tmp_path, monkeypatch):
+	from shapely.geometry import box, mapping
+	from ferrydata import tiles
+	from ferrydata.buildings import bulk, sources
+	from ferrydata.world3d import build
+	cache = tmp_path / "cache"
+	old = {"schema": "harbor-building-raw-v1", "active": [[0, 0]], "files": [
+		{"source": "nyc", "file": "nyc_0_0_0000.json", "rows": 1},
+		{"source": "osm-nj", "file": bulk.NAME, "format": "osm-pbf", "read_bbox": [-74.2, 40.6, -74., 40.8], "rows": 2}],
+		"support_files": ["nyc-metadata.json"], "coverage": {"complete": True, "chunks": [], "last_modified": "old"},
+		"overpass_crosscheck": {"chunks": []}}
+	cache.mkdir()
+	build.write_json(cache / "inventory.json", old)
+	monkeypatch.setattr(build, "active_tiles", lambda _: ([(-4, 3), (0, 0)], {}))
+	monkeypatch.setattr(sources, "verified_inventory", lambda _: (old, None))
+	monkeypatch.setattr(bulk, "boundary", lambda _: box(-74.3, 40.5, -74.1, 40.8))
+	monkeypatch.setattr(bulk, "fetch", lambda *a, **k: pytest.fail("must not fetch NJ again"))
+	monkeypatch.setattr(build, "read_json", lambda path: old if path.name == "inventory.json" else {"features": [{"geometry": mapping(tiles.make_tile(-4, 3).polygon)}]})
+	seen = []
+	def new_pages(cache, active, *args, **kwargs):
+		seen.extend(active)
+		return [{"source": "nyc", "file": "nyc_-4_3_0000.json", "rows": 3}]
+	monkeypatch.setattr(sources, "fetch_nyc", new_pages)
+	result = bulk.fetch_inventory(tmp_path / "harbor", cache)
+	assert seen == [(-4, 3)]
+	assert result["active"] == [(-4, 3), (0, 0)]
+	assert result["files"] == old["files"][:1] + [{"source": "nyc", "file": "nyc_-4_3_0000.json", "rows": 3}] + old["files"][1:]
+	assert result["coverage"]["chunks"] == old["coverage"]["chunks"]
+	assert result["preserved_nyc_tiles"] == [[0, 0]]

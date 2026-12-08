@@ -13,7 +13,7 @@ namespace FerrySim.Core.Dynamics
 	/// above the thrust line, over m·g·GM_L.</item>
 	/// <item>Heave: running sinkage from the calm-water curve.</item>
 	/// </list>
-	/// These degrees of freedom do not feed back into the horizontal dynamics. Seakeeping is out of scope.
+	/// These degrees of freedom do not feed back into the horizontal dynamics. Sea excitation is estimated.
 	/// </summary>
 	public sealed class MotionResponse
 	{
@@ -133,6 +133,24 @@ namespace FerrySim.Core.Dynamics
 			PitchRate += (-2.0 * _pitchDamping * _pitchFrequency * PitchRate - _pitchFrequency * _pitchFrequency * (Pitch - pitchTarget)) * dt;
 			Pitch += PitchRate * dt;
 			HeaveRate += (-2.0 * _heaveDamping * _heaveFrequency * HeaveRate - _heaveFrequency * _heaveFrequency * (Heave - runningSinkage)) * dt;
+			Heave += HeaveRate * dt;
+		}
+
+		/// <summary>Advances the visual response with sea height (positive up) and hull-axis slopes.</summary>
+		public void Step(double dt, double mass, double froude, double heelingMoment, double surgeAcceleration, double accelerationArm, in WaveExcitation excitation)
+		{
+			var weight = mass * PhysicalConstants.Gravity;
+			RunningAttitude(Math.Abs(froude), out var runningTrim, out var runningSinkage);
+			var rollTarget = heelingMoment / (weight * _gmTransverse) - excitation.SlopeStarboard;
+			var pitchTarget = runningTrim + surgeAcceleration * accelerationArm / (PhysicalConstants.Gravity * _gmLongitudinal) + excitation.SlopeForward;
+			var heaveTarget = runningSinkage - excitation.Elevation;
+
+			// Semi-implicit Euler: rates first, then angles with the new rates.
+			RollRate += (-2.0 * _rollDamping * _rollFrequency * RollRate - _rollFrequency * _rollFrequency * (Roll - rollTarget)) * dt;
+			Roll += RollRate * dt;
+			PitchRate += (-2.0 * _pitchDamping * _pitchFrequency * PitchRate - _pitchFrequency * _pitchFrequency * (Pitch - pitchTarget)) * dt;
+			Pitch += PitchRate * dt;
+			HeaveRate += (-2.0 * _heaveDamping * _heaveFrequency * HeaveRate - _heaveFrequency * _heaveFrequency * (Heave - heaveTarget)) * dt;
 			Heave += HeaveRate * dt;
 		}
 	}
